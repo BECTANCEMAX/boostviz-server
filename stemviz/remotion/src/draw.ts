@@ -172,7 +172,7 @@ const drawRings = (
     const activeStart = i === 0 ? -1 : TL.transitions[i - 1];
     const a = i <= stage ? prog(t, activeStart, TIMING.activate) : 0;
     let scale = 1 + 0.08 * a * Math.max(0, 1 - (t - activeStart) / 0.5) * Math.sin(Math.min(1, (t - activeStart) / 0.5) * Math.PI);
-    let alpha = 0.32 + 0.68 * a;
+    let alpha = 0.5 + 0.5 * a;
     if (since >= 0) {
       const p = prog(since, 0, TIMING.tagPop, EASE.out);
       scale *= 1 + 0.5 * p;
@@ -291,7 +291,7 @@ const drawVisualizer = (
   const drop = d.timeline.transitions[4];
   const spec = d.features.spectrum[Math.min(frame, d.features.spectrum.length - 1)];
   const nb = spec.length;
-  const HALF = 150; // barres par côté (symétrie gauche/droite)
+  const HALF = 120; // barres par côté (symétrie gauche/droite)
   const intro = prog(t, drop, TIMING.vizIntro, EASE.out);
   const pulse = 1 + 0.035 * low;
   const inner = 168 * pulse;
@@ -321,7 +321,7 @@ const drawVisualizer = (
     const jitter = 0.82 + 0.18 * Math.sin(j * 12.9898 + frame * 0.21) * Math.sin(j * 4.1);
     const len = (10 + 430 * Math.pow(v, 1.35) * jitter) * local;
     const ang = -Math.PI / 2 + ((j + 0.5) / HALF) * Math.PI;
-    const alpha = (0.4 + 0.6 * v) * (0.5 + 0.5 * local);
+    const alpha = (0.3 + 0.6 * v) * (0.5 + 0.5 * local);
     ctx.strokeStyle = rgba(mix(accent, COLORS.white, 0.15 * high), alpha);
     for (const side of [1, -1]) {
       const c = Math.cos(ang) * side;
