@@ -1,0 +1,200 @@
+import '@fontsource/inter/600.css';
+import '@fontsource/inter/800.css';
+import '@fontsource/inter/900.css';
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {
+  AbsoluteFill,
+  Html5Audio,
+  continueRender,
+  delayRender,
+  interpolate,
+  spring,
+  staticFile,
+  useCurrentFrame,
+  useVideoConfig,
+} from 'remotion';
+import {loadData, resolveJob} from './data';
+import {drawFrame, stageAt} from './draw';
+import {COLORS, EASE, FONT, TIMING, hexToRgb, rgba} from './theme';
+import type {Props, VizData} from './types';
+
+const useVizData = (jobProp: string) => {
+  const [data, setData] = useState<VizData | null>(null);
+  const [handle] = useState(() => delayRender('Chargement data.json + polices'));
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const job = await resolveJob(jobProp);
+      const d = await loadData(job);
+      await Promise.all([
+        document.fonts.load(`800 21px Inter`),
+        document.fonts.load(`900 90px Inter`),
+        document.fonts.load(`600 40px Inter`),
+      ]);
+      if (alive) setData(d);
+      continueRender(handle);
+    })().catch((e) => {
+      console.error(e);
+      throw e;
+    });
+    return () => {
+      alive = false;
+    };
+  }, [jobProp, handle]);
+  return data;
+};
+
+const Canvas: React.FC<{data: VizData}> = ({data}) => {
+  const frame = useCurrentFrame();
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const ctx = ref.current?.getContext('2d', {alpha: false});
+    if (ctx) drawFrame(ctx, data, frame);
+  }, [data, frame]);
+  return <canvas ref={ref} width={data.width} height={data.height} style={{position: 'absolute', inset: 0}} />;
+};
+
+const Titles: React.FC<{data: VizData}> = ({data}) => {
+  const frame = useCurrentFrame();
+  const {fps, width} = useVideoConfig();
+  const S = width / 1080;
+  const t = frame / fps;
+  const stage = stageAt(data, t);
+  const since = stage === 0 ? frame : frame - data.timeline.transitionFrames[stage - 1];
+  const pop = spring({frame: since, fps, config: {damping: 14, stiffness: 220, mass: 0.6}});
+  const scale = stage === 0 ? 1 : interpolate(pop, [0, 1], [1.22, 1]);
+  const opacity = stage === 0 ? 1 : interpolate(since, [0, 0.07 * fps], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+  const y = stage === 0 ? 0 : interpolate(pop, [0, 1], [10, 0]);
+  const counterOpacity = stage === 0 ? 1 : interpolate(since, [0.03 * fps, 0.14 * fps], [0.2, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+
+  return (
+    <AbsoluteFill style={{fontFamily: FONT, alignItems: 'center'}}>
+      <div
+        style={{
+          position: 'absolute',
+          top: 248 * S,
+          width: '100%',
+          textAlign: 'center',
+          color: 'white',
+          fontWeight: 900,
+          fontSize: 88 * S,
+          letterSpacing: -1.5 * S,
+          lineHeight: 1,
+          transform: `translateY(${y * S}px) scale(${scale})`,
+          opacity,
+          textShadow: `0 0 ${24 * S}px rgba(255,255,255,0.12)`,
+        }}
+      >
+        {data.titles[stage]}
+      </div>
+      <div
+        style={{
+          position: 'absolute',
+          top: 372 * S,
+          width: '100%',
+          textAlign: 'center',
+          color: COLORS.counter,
+          fontWeight: 600,
+          fontSize: 36 * S,
+          letterSpacing: 2 * S,
+          opacity: counterOpacity,
+        }}
+      >
+        {stage} / 5
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+const Cta: React.FC<{data: VizData}> = ({data}) => {
+  const frame = useCurrentFrame();
+  const {fps, width} = useVideoConfig();
+  if (!data.cta.text) return null;
+  const S = width / 1080;
+  const start = data.timeline.transitionFrames[4] + Math.round(TIMING.ctaDelay * fps);
+  const accent = hexToRgb(data.accent);
+  const enter = (delay: number) => {
+    const s = spring({frame: frame - start - delay, fps, config: {damping: 18, stiffness: 160}});
+    return {opacity: s, transform: `translateY(${(1 - s) * 26 * S}px) scale(${0.96 + 0.04 * s})`};
+  };
+  return (
+    <AbsoluteFill style={{fontFamily: FONT}}>
+      <div
+        style={{
+          position: 'absolute',
+          top: 1648 * S,
+          width: '100%',
+          textAlign: 'center',
+          color: rgba(accent, 1),
+          fontWeight: 800,
+          fontSize: 38 * S,
+          letterSpacing: 0.5 * S,
+          ...enter(0),
+        }}
+      >
+        {data.cta.text}
+      </div>
+      {data.cta.sub ? (
+        <div
+          style={{
+            position: 'absolute',
+            top: 1700 * S,
+            width: '100%',
+            textAlign: 'center',
+            color: COLORS.sub,
+            fontWeight: 600,
+            fontSize: 26 * S,
+            ...enter(Math.round(0.08 * fps)),
+          }}
+        >
+          {data.cta.sub}
+        </div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+const Fades: React.FC<{data: VizData}> = ({data}) => {
+  const frame = useCurrentFrame();
+  const {fps, durationInFrames} = useVideoConfig();
+  const fadeIn = interpolate(frame, [0, TIMING.fadeIn * fps], [1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+  const fadeOut = interpolate(frame, [data.timeline.fadeOutFrame, durationInFrames - 2], [0, 1], {
+    easing: EASE.inOut,
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const v = Math.max(fadeIn, fadeOut);
+  return v > 0 ? <AbsoluteFill style={{backgroundColor: `rgba(0,0,0,${v})`}} /> : null;
+};
+
+// Grain très léger (bruit déterministe, change à chaque image) — évite le banding du fond noir
+const Grain: React.FC = () => {
+  const frame = useCurrentFrame();
+  const seed = (frame * 7919) % 1000;
+  return (
+    <AbsoluteFill style={{opacity: 0.022, mixBlendMode: 'screen', pointerEvents: 'none'}}>
+      <svg width="100%" height="100%">
+        <filter id="g">
+          <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed={seed} stitchTiles="stitch" />
+          <feColorMatrix type="saturate" values="0" />
+        </filter>
+        <rect width="100%" height="100%" filter="url(#g)" />
+      </svg>
+    </AbsoluteFill>
+  );
+};
+
+export const StemViz: React.FC<Props> = ({job}) => {
+  const data = useVizData(job);
+  if (!data) return <AbsoluteFill style={{backgroundColor: COLORS.bg}} />;
+  return (
+    <AbsoluteFill style={{backgroundColor: COLORS.bg}}>
+      <Html5Audio src={staticFile(`jobs/${data.job}/audio.wav`)} />
+      <Canvas data={data} />
+      <Titles data={data} />
+      <Cta data={data} />
+      <Grain />
+      <Fades data={data} />
+    </AbsoluteFill>
+  );
+};

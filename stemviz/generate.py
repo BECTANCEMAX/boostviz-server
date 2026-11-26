@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""StemViz — génère une vidéo TikTok « décomposition de son » à partir d'une musique.
+
+Usage :
+    python generate.py                 # traite toutes les musiques nouvelles de ./input
+    python generate.py chemin/son.mp3  # traite un fichier précis
+Options utiles : --color "#7FD1FF"  --drop 63.5  --no-render  --config autre.yaml
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import time
+import unicodedata
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+
+from pipeline import analysis, features, mixing, physics, separation  # noqa: E402
+from pipeline.config import load_config  # noqa: E402
+
+AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".webm", ".mp4"}
+SR = 44100
+REMOTION = ROOT / "remotion"
+
+# Mise en page (coordonnées 1080×1920) — partagée avec le rendu via data.json
+LAYOUT = {
+    "cx": 540, "cy": 1000,
+    "radii": [190, 278, 366, 454, 542],
+    "ringWidth": 4.0, "ballRadius": 9.0, "gapHalf": 0.36,
+    "ballSpeed": 760.0,
+}
+
+
+def slugify(name: str) -> str:
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-zA-Z0-9]+", "-", s).strip("-").lower()[:60] or "track"
+
+
+def step(msg: str):
+    print(f"\n▶ {msg}", flush=True)
+
+
+def decode(src: Path, dst: Path):
+    if dst.exists():
+        return
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vn", "-ac", "2", "-ar", str(SR),
+                    "-c:a", "pcm_f32le", str(dst)], check=True)
+
+
+def has_nvidia() -> bool:
+    return shutil.which("nvidia-smi") is not None
+
+
+def ffmpeg_has(encoder: str) -> bool:
+    try:
+        out = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
+        return encoder in out
+    except Exception:
+        return False
+
+
+def npx() -> str:
+    exe = shutil.which("npx.cmd" if os.name == "nt" else "npx") or shutil.which("npx")
+    if not exe:
+        raise RuntimeError("Node.js / npx introuvable — installe Node 18+")
+    return exe
+
+
+def render(job: str, out_mp4: Path, cfg: dict, n_frames: int):
+    if not (REMOTION / "node_modules").exists():
+        step("Installation des dépendances Remotion (première fois)")
+        subprocess.run([npx().replace("npx", "npm"), "install"], cwd=REMOTION, check=True)
+
+    gl = cfg["gl"]
+    if gl == "auto":
+        gl = ("angle" if os.name == "nt" else "angle-egl") if has_nvidia() else None
+    enc = cfg["video_encoder"]
+    if enc == "auto":
+        enc = "nvenc" if (has_nvidia() and ffmpeg_has("h264_nvenc")) else "x264"
+
+    props = REMOTION / "public" / "jobs" / job / "props.json"
+    props.write_text(json.dumps({"job": job}), encoding="utf-8")
+    tmp = out_mp4.with_suffix(".prores.mov") if enc == "nvenc" else out_mp4
+    cmd = [npx(), "remotion", "render", "src/index.ts", "StemViz", str(tmp),
+           f"--props={props}", "--overwrite", "--log=info"]
+    if enc == "nvenc":
+        cmd += ["--codec=prores", "--prores-profile=hq"]
+    else:
+        cmd += ["--codec=h264", f"--crf={cfg['crf']}", "--x264-preset=slow",
+                "--audio-codec=aac", "--audio-bitrate=320k"]
+    if gl:
+        cmd.append(f"--gl={gl}")
+    if cfg.get("concurrency"):
+        cmd.append(f"--concurrency={cfg['concurrency']}")
+    if os.environ.get("REMOTION_BROWSER"):
+        cmd.append(f"--browser-executable={os.environ['REMOTION_BROWSER']}")
+    print("  $ " + " ".join(cmd[1:]), flush=True)
+    t0 = time.time()
+    subprocess.run(cmd, cwd=REMOTION, check=True)
+    if enc == "nvenc":
+        print("  · encodage GPU NVENC", flush=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(tmp), "-c:v", "h264_nvenc",
+                        "-preset", "p7", "-tune", "hq", "-rc", "vbr", "-cq", "17", "-b:v", "0",
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "320k",
+                        "-movflags", "+faststart", str(out_mp4)], check=True)
+        tmp.unlink(missing_ok=True)
+    print(f"  ✓ rendu en {time.time() - t0:.0f}s ({n_frames / max(time.time() - t0, 1):.1f} img/s)")
+
+
+def process(src: Path, cfg: dict, args) -> Path:
+    job = slugify(src.stem)
+    work = ROOT / "work" / job
+    work.mkdir(parents=True, exist_ok=True)
+    pub = REMOTION / "public" / "jobs" / job
+    pub.mkdir(parents=True, exist_ok=True)
+    out_mp4 = ROOT / "output" / f"{job}.mp4"
+    fps = int(cfg["fps"])
+    t_all = time.time()
+    print(f"\n════════ {src.name} → output/{out_mp4.name} ════════")
+
+    step("Décodage audio")
+    wav = work / "source.wav"
+    decode(src, wav)
+    full, sr = sf.read(wav, dtype="float32", always_2d=True)
+    full = full.T
+    duration = full.shape[1] / sr
+    print(f"  ✓ {duration:.1f}s, {sr} Hz")
+
+    step("Séparation des instruments (Demucs)")
+    repo = Path(os.environ["STEMVIZ_DEMUCS_REPO"]) if os.environ.get("STEMVIZ_DEMUCS_REPO") else \
+        (ROOT / "models" if (ROOT / "models").exists() else None)
+    stems = separation.separate(full, sr, work / "stems", cfg["demucs_model"], cfg["device"], repo)
+
+    step("Analyse : BPM, temps forts, choix du passage")
+    tl = analysis.choose_passage(cfg, duration, sr, full, stems)
+    print(f"  ✓ {tl.tempo:.1f} BPM · mesure {tl.bar:.2f}s · passage {tl.start:.2f}s → {tl.end:.2f}s"
+          f" · drop à {tl.drop:.2f}s")
+    print("  ✓ transitions (s) : " + ", ".join(f"{t:.2f}" for t in tl.transitions))
+
+    step("Mixage progressif 0/5 → 5/5")
+    out_audio = mixing.build_mix(stems, full, sr, tl, cfg["muffle_cutoff"])
+    sf.write(pub / "audio.wav", out_audio.T, sr, subtype="PCM_16")
+    n_frames = int(round(out_audio.shape[1] / sr * fps))
+    a = int(round(tl.start * sr))
+    seg = {k: mixing._pad(v[:, a:a + out_audio.shape[1]], out_audio.shape[1]) for k, v in stems.items()}
+    print(f"  ✓ {out_audio.shape[1] / sr:.2f}s · {n_frames} images @ {fps} fps")
+
+    step("Extraction des données audio-réactives")
+    feats = features.extract(out_audio, seg, sr, fps, n_frames, tl)
+
+    step("Simulation de la balle et des particules")
+    sim = physics.simulate(LAYOUT["radii"], LAYOUT["ballRadius"], LAYOUT["ringWidth"],
+                           LAYOUT["gapHalf"], tl.transitions, feats.pop("_level"), fps, n_frames,
+                           LAYOUT["ballSpeed"], int(cfg["seed"]))
+    parts = physics.particles(sim["rings"], LAYOUT["gapHalf"], feats["onsets"], tl.transitions, fps,
+                              n_frames, LAYOUT["radii"], int(cfg["seed"]))
+    for i, r in enumerate(sim["rings"]):
+        print(f"  · anneau {cfg['ring_labels'][i]:<9} {len(r['bounces']):>2} rebonds, "
+              f"vitesse ×{r['k']:.2f}, brèche {r['omega']:+.2f} rad/s")
+    print(f"  ✓ {len(parts)} particules")
+
+    data = {
+        "version": 1, "job": job, "title": src.stem,
+        "fps": fps, "width": cfg["width"], "height": cfg["height"], "durationInFrames": n_frames,
+        "accent": cfg["accent_color"], "titles": cfg["titles"], "labels": cfg["ring_labels"],
+        "cta": {"text": cfg["cta_text"], "sub": cfg["cta_subtext"]},
+        "layout": LAYOUT,
+        "timeline": {"tempo": tl.tempo, "bar": tl.bar, "start": tl.start, "drop": tl.drop,
+                     "transitions": tl.transitions,
+                     "transitionFrames": [int(round(t * fps)) for t in tl.transitions],
+                     "fadeOutFrame": int(round((tl.end - tl.start) * fps))},
+        "rings": sim["rings"], "ball": sim["ball"], "ballSub": sim["sub"],
+        "particles": parts, "features": feats,
+    }
+    (REMOTION / "public" / "jobs" / "latest.json").write_text(json.dumps({"job": job}), encoding="utf-8")
+    with open(pub / "data.json", "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+    (work / "timeline.json").write_text(json.dumps(data["timeline"], indent=2), encoding="utf-8")
+    print(f"  ✓ data.json ({(pub / 'data.json').stat().st_size / 1e6:.1f} Mo)")
+
+    if args.no_render:
+        print("\n(rendu ignoré : --no-render) — prévisualise avec `npm run studio` dans remotion/")
+        return out_mp4
+
+    step("Rendu vidéo Remotion 1080×1920 @ %d fps" % fps)
+    render(job, out_mp4, cfg, n_frames)
+    print(f"\n✅ Terminé en {time.time() - t_all:.0f}s → {out_mp4}")
+    return out_mp4
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("files", nargs="*", type=Path, help="musiques à traiter (défaut : ./input)")
+    ap.add_argument("--config", type=Path, default=ROOT / "config.yaml")
+    ap.add_argument("--color", help="couleur des effets, ex. #7FD1FF")
+    ap.add_argument("--drop", type=float, help="forcer l'instant du drop (s)")
+    ap.add_argument("--duration", type=float, help="durée cible (s)")
+    ap.add_argument("--seed", type=int)
+    ap.add_argument("--all", action="store_true", help="retraiter même si la vidéo existe")
+    ap.add_argument("--no-render", action="store_true", help="préparer les données sans rendre")
+    args = ap.parse_args()
+
+    cfg = load_config(args.config)
+    if args.color:
+        cfg["accent_color"] = args.color
+    if args.drop is not None:
+        cfg["drop_time"] = args.drop
+    if args.duration:
+        cfg["target_duration"] = args.duration
+        cfg["pre_drop_duration"] = args.duration * 0.65
+        cfg["post_drop_min"] = args.duration * 0.3
+    if args.seed is not None:
+        cfg["seed"] = args.seed
+
+    files = args.files or sorted(p for p in (ROOT / "input").iterdir()
+                                 if p.suffix.lower() in AUDIO_EXT)
+    if not args.files and not args.all:
+        files = [p for p in files if not (ROOT / "output" / f"{slugify(p.stem)}.mp4").exists()]
+    if not files:
+        print("Aucune nouvelle musique dans input/ (utilise --all pour tout régénérer).")
+        return
+    print(f"StemViz · {len(files)} musique(s) · {platform.system()} · "
+          f"GPU NVIDIA : {'oui' if has_nvidia() else 'non'}")
+    failed = []
+    for f in files:
+        try:
+            process(f, cfg, args)
+        except Exception as e:  # continue avec les autres fichiers
+            import traceback
+
+            traceback.print_exc()
+            failed.append((f.name, str(e)))
+    if failed:
+        print("\n❌ Échecs : " + "; ".join(f"{n} ({e})" for n, e in failed))
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

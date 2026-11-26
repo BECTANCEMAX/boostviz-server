@@ -1,0 +1,49 @@
+# ─────────────────────────────────────────────────────────────
+#  StemViz — configuration du générateur
+#  Tous les paramètres sont optionnels : supprimer une ligne
+#  revient à utiliser la valeur par défaut (voir pipeline/config.py).
+# ─────────────────────────────────────────────────────────────
+
+# Couleur des effets (anneaux actifs, étiquettes, particules, visualiseur)
+accent_color: "#E9B8AE"
+
+# Durée cible de la vidéo (secondes). La durée réelle est calée sur les mesures.
+target_duration: 32
+# Durée approximative de la partie « progression » (0/5 → 4/5) avant le drop
+pre_drop_duration: 21
+# Durée minimale de la partie « SON COMPLET »
+post_drop_min: 10
+
+# Forcer le moment du drop (secondes dans le morceau). null = détection auto.
+drop_time: null
+
+# Textes affichés
+titles:
+  - "VOIX ÉTOUFFÉE"
+  - "VOIX"
+  - "+ MÉLODIE"
+  - "+ BASSE"
+  - "+ BATTERIE"
+  - "SON COMPLET"
+ring_labels: ["VOIX", "MÉLODIE", "BASSE", "BATTERIE", "DROP"]
+
+# Texte d'appel à l'action pendant « SON COMPLET » (mettre "" pour désactiver)
+cta_text: "ABONNE-TOI POUR LE PROCHAIN DROP"
+cta_subtext: "plusieurs sons par jour"
+
+# Fréquence de coupure du filtre « voix étouffée » (Hz)
+muffle_cutoff: 550
+
+# Séparation Demucs
+demucs_model: htdemucs        # htdemucs | htdemucs_ft (plus lent, un peu meilleur)
+device: auto                  # auto | cuda | cpu
+
+# Rendu
+fps: 60
+width: 1080
+height: 1920
+video_encoder: auto           # auto (NVENC si dispo) | x264 | nvenc
+crf: 16                       # qualité x264 (plus bas = meilleur)
+concurrency: null             # nb d'onglets Chrome en parallèle (null = auto)
+gl: auto                      # auto | angle | angle-egl | swangle | swiftshader
+seed: 7                       # graine des animations (même graine = même vidéo)

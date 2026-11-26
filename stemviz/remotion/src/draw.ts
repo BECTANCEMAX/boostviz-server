@@ -1,0 +1,335 @@
+// Rendu canvas d'une image : fond, anneaux, étiquettes, balle, particules, visualiseur.
+// Tout est fonction pure du numéro d'image + des données précalculées (rendu déterministe).
+import {interpolate} from 'remotion';
+import {COLORS, EASE, FONT, TIMING, hexToRgb, mix, rgba, type RGB} from './theme';
+import type {VizData} from './types';
+
+const TAU = Math.PI * 2;
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+const prog = (t: number, start: number, dur: number, ease = EASE.out) =>
+  interpolate(t, [start, start + dur], [0, 1], {
+    easing: ease,
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+
+export const stageAt = (d: VizData, t: number) => d.timeline.transitions.filter((x) => t >= x).length;
+
+const feat = (arr: number[], f: number) => (arr[Math.max(0, Math.min(arr.length - 1, f))] ?? 0) / 100;
+
+// sprite de halo (créé une fois)
+let glowSprite: HTMLCanvasElement | null = null;
+const getGlow = () => {
+  if (glowSprite) return glowSprite;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(255,255,255,0.9)');
+  grd.addColorStop(0.18, 'rgba(255,255,255,0.35)');
+  grd.addColorStop(0.5, 'rgba(255,255,255,0.08)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  glowSprite = c;
+  return c;
+};
+
+const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+};
+
+export const drawFrame = (ctx: CanvasRenderingContext2D, d: VizData, frame: number) => {
+  const {fps, layout: L, timeline: TL} = d;
+  const t = frame / fps;
+  const W = d.width;
+  const H = d.height;
+  const S = W / 1080;
+  const accent = hexToRgb(d.accent);
+  const accentLight = mix(accent, COLORS.white, 0.55);
+  const stage = stageAt(d, t);
+  const drop = TL.transitions[4];
+
+  const level = feat(d.features.level, frame);
+  const low = feat(d.features.low, frame);
+  const high = feat(d.features.high, frame);
+
+  // ── flash d'éclatement (décroissance exponentielle depuis la dernière transition)
+  let flash = 0;
+  for (const T of TL.transitions) {
+    if (t >= T) flash = Math.max(flash, Math.exp(-(t - T) / TIMING.flash));
+  }
+
+  // ── 1. fond
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = COLORS.bg;
+  ctx.fillRect(0, 0, W, H);
+  const cx = L.cx * S;
+  const cy = L.cy * S;
+  const ambient = ctx.createRadialGradient(cx, cy, 0, cx, cy, 980 * S);
+  ambient.addColorStop(0, rgba(accent, 0.035 + 0.03 * level));
+  ambient.addColorStop(0.55, rgba(accent, 0.012));
+  ambient.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = ambient;
+  ctx.fillRect(0, 0, W, H);
+  if (flash > 0.002) {
+    ctx.fillStyle = rgba(mix(accentLight, [200, 200, 200], 0.5), 0.16 * flash);
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // repère centré, avec léger « punch » d'échelle à chaque éclatement
+  const punch = 1 + 0.018 * flash;
+  ctx.setTransform(S * punch, 0, 0, S * punch, cx, cy);
+
+  // disque sombre central (profondeur)
+  const activeR = stage < 5 ? L.radii[stage] : 170;
+  const hole = ctx.createRadialGradient(0, 0, 0, 0, 0, activeR * 0.98);
+  hole.addColorStop(0, 'rgba(0,0,0,0.75)');
+  hole.addColorStop(0.7, 'rgba(0,0,0,0.45)');
+  hole.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = hole;
+  ctx.beginPath();
+  ctx.arc(0, 0, activeR, 0, TAU);
+  ctx.fill();
+
+  if (t < drop + 0.05) drawRings(ctx, d, t, frame, accent, accentLight, stage, level, low);
+  drawParticles(ctx, d, t, accent, accentLight);
+  if (t >= drop - 0.001) drawVisualizer(ctx, d, t, frame, accent, low, high);
+  drawBall(ctx, d, t, frame, accentLight);
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+};
+
+const drawRings = (
+  ctx: CanvasRenderingContext2D,
+  d: VizData,
+  t: number,
+  frame: number,
+  accent: RGB,
+  accentLight: RGB,
+  stage: number,
+  level: number,
+  low: number,
+) => {
+  const {layout: L, timeline: TL} = d;
+  ctx.lineCap = 'round';
+  // du plus grand au plus petit pour que l'anneau actif passe au-dessus
+  for (let i = d.rings.length - 1; i >= 0; i--) {
+    const ring = d.rings[i];
+    if (t >= ring.escape) continue;
+    const activeStart = i === 0 ? -1 : TL.transitions[i - 1];
+    const a = i <= stage ? prog(t, activeStart, TIMING.activate) : 0;
+    const R = ring.radius;
+    const breathe = 0.5 + 0.5 * Math.sin(t * 1.3 + i * 1.7);
+
+    // brèche : plus large tant que l'anneau est inactif, se resserre à l'activation
+    const gapHalf = L.gapHalf * (1.0 + 0.9 * (1 - a));
+    const g = ring.phase + ring.omega * t;
+    const a0 = g + gapHalf;
+    const a1 = g + TAU - gapHalf;
+
+    const idle = COLORS.ringIdle;
+    const col = mix(idle, mix(accentLight, COLORS.white, 0.35), a);
+    const idleAlpha = 0.42 + 0.08 * breathe + 0.1 * level;
+    const alpha = idleAlpha + (1 - idleAlpha) * a;
+    const width = 3 + a * (2.2 + 2.6 * low + 1.2 * level);
+
+    if (a > 0.01) {
+      // halo (2 passes larges et transparentes — moins cher qu'un shadowBlur)
+      ctx.strokeStyle = rgba(accent, (0.08 + 0.12 * level) * a);
+      ctx.lineWidth = width + 16 + 10 * low;
+      ctx.beginPath();
+      ctx.arc(0, 0, R, a0, a1);
+      ctx.stroke();
+      ctx.strokeStyle = rgba(accentLight, (0.12 + 0.12 * level) * a);
+      ctx.lineWidth = width + 6;
+      ctx.beginPath();
+      ctx.arc(0, 0, R, a0, a1);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = rgba(col, alpha);
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.arc(0, 0, R, a0, a1);
+    ctx.stroke();
+  }
+
+  // étiquettes au sommet de chaque anneau
+  ctx.font = `800 21px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let i = d.rings.length - 1; i >= 0; i--) {
+    const ring = d.rings[i];
+    const label = d.labels[i];
+    const since = t - ring.escape;
+    if (since > TIMING.tagPop) continue;
+    const activeStart = i === 0 ? -1 : TL.transitions[i - 1];
+    const a = i <= stage ? prog(t, activeStart, TIMING.activate) : 0;
+    let scale = 1 + 0.08 * a * Math.max(0, 1 - (t - activeStart) / 0.5) * Math.sin(Math.min(1, (t - activeStart) / 0.5) * Math.PI);
+    let alpha = 0.32 + 0.68 * a;
+    if (since >= 0) {
+      const p = prog(since, 0, TIMING.tagPop, EASE.out);
+      scale *= 1 + 0.5 * p;
+      alpha *= 1 - p;
+    }
+    const tw = ctx.measureText(label).width + 22;
+    const th = 32;
+    ctx.save();
+    ctx.translate(0, -ring.radius);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = rgba(hexToRgb(COLORS.bg), since >= 0 ? clamp01(alpha * 1.2) : 1);
+    roundRect(ctx, -tw / 2 - 4, -th / 2 - 2, tw + 8, th + 4, 6);
+    ctx.fill();
+    ctx.fillStyle = rgba(accent, alpha * (a > 0 ? 1 : 0.85));
+    roundRect(ctx, -tw / 2, -th / 2, tw, th, 4);
+    ctx.fill();
+    ctx.fillStyle = rgba(hexToRgb(COLORS.tagText), 0.55 + 0.45 * a);
+    ctx.globalAlpha = since >= 0 ? clamp01(alpha * 1.4) : 1;
+    ctx.fillText(label, 0, 1.5);
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+};
+
+let partIndexFor: VizData | null = null;
+let partT0: Float64Array = new Float64Array(0);
+
+const drawParticles = (ctx: CanvasRenderingContext2D, d: VizData, t: number, accent: RGB, accentLight: RGB) => {
+  if (partIndexFor !== d) {
+    partT0 = Float64Array.from(d.particles.map((p) => p[0]));
+    partIndexFor = d;
+  }
+  // recherche dichotomique du premier événement postérieur à t
+  let lo = 0;
+  let hi = partT0.length;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (partT0[m] <= t) lo = m + 1;
+    else hi = m;
+  }
+  const DRAG = 1.7;
+  for (let i = lo - 1; i >= 0; i--) {
+    const p = d.particles[i];
+    const tau = t - p[0];
+    if (tau > 2.4) break;
+    const life = p[5];
+    if (tau > life) continue;
+    const k = (1 - Math.exp(-DRAG * tau)) / DRAG;
+    const x = p[1] + p[3] * k;
+    const y = p[2] + p[4] * k;
+    const u = tau / life;
+    const kind = p[7];
+    let alpha: number;
+    let col: RGB;
+    let size = p[6];
+    if (kind === 0) {
+      alpha = Math.pow(1 - u, 1.4);
+      col = mix(COLORS.white, accentLight, clamp01(tau * 2.5));
+      size *= 1 + 0.6 * Math.exp(-tau * 8);
+    } else {
+      // étincelles : apparition rapide, scintillement
+      alpha = Math.min(1, tau * 14) * Math.pow(1 - u, 1.2) * (0.7 + 0.3 * Math.sin(tau * 40 + i));
+      col = kind === 2 ? accent : accentLight;
+    }
+    ctx.fillStyle = rgba(col, alpha);
+    ctx.fillRect(x - size / 2, y - size / 2, size, size);
+  }
+};
+
+const drawBall = (ctx: CanvasRenderingContext2D, d: VizData, t: number, frame: number, accentLight: RGB) => {
+  const {ball, ballSub, layout: L} = d;
+  const n = ball.length / 2;
+  const idx = Math.min(n - 1, frame * ballSub);
+  const drop = d.timeline.transitions[4];
+  // la balle s'efface en quittant l'écran après le dernier anneau
+  const fade = 1 - prog(t, drop + 0.15, 0.5, EASE.inOut);
+  if (fade <= 0) return;
+
+  const trailN = Math.round(TIMING.trail * d.fps * ballSub);
+  // traînée effilée
+  ctx.lineCap = 'round';
+  for (let j = 1; j < trailN; j++) {
+    const a = idx - j + 1;
+    const b = idx - j;
+    if (b < 0) break;
+    const u = j / trailN;
+    ctx.strokeStyle = rgba(mix(COLORS.white, accentLight, u), Math.pow(1 - u, 1.6) * 0.75 * fade);
+    ctx.lineWidth = L.ballRadius * 1.7 * (1 - u) + 0.6;
+    ctx.beginPath();
+    ctx.moveTo(ball[a * 2], ball[a * 2 + 1]);
+    ctx.lineTo(ball[b * 2], ball[b * 2 + 1]);
+    ctx.stroke();
+  }
+  const x = ball[idx * 2];
+  const y = ball[idx * 2 + 1];
+  const glow = getGlow();
+  const gs = 110;
+  ctx.globalAlpha = 0.8 * fade;
+  ctx.drawImage(glow, x - gs / 2, y - gs / 2, gs, gs);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = rgba(COLORS.white, fade);
+  ctx.beginPath();
+  ctx.arc(x, y, L.ballRadius * 0.8, 0, TAU);
+  ctx.fill();
+};
+
+const drawVisualizer = (
+  ctx: CanvasRenderingContext2D,
+  d: VizData,
+  t: number,
+  frame: number,
+  accent: RGB,
+  low: number,
+  high: number,
+) => {
+  const drop = d.timeline.transitions[4];
+  const spec = d.features.spectrum[Math.min(frame, d.features.spectrum.length - 1)];
+  const nb = spec.length;
+  const HALF = 150; // barres par côté (symétrie gauche/droite)
+  const intro = prog(t, drop, TIMING.vizIntro, EASE.out);
+  const pulse = 1 + 0.035 * low;
+  const inner = 168 * pulse;
+
+  // disque central
+  ctx.fillStyle = 'rgba(0,0,0,0.9)';
+  ctx.beginPath();
+  ctx.arc(0, 0, inner - 8, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = rgba(accent, 0.22 * intro);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, (inner - 8) * (0.6 + 0.4 * intro), 0, TAU);
+  ctx.stroke();
+
+  ctx.lineCap = 'butt';
+  ctx.lineWidth = 2.1;
+  for (let j = 0; j < HALF; j++) {
+    // apparition en cascade depuis le haut
+    const local = prog(t, drop + (j / HALF) * 0.22, TIMING.vizIntro * 0.7, EASE.out);
+    if (local <= 0) continue;
+    const pos = (j / (HALF - 1)) * (nb - 1);
+    const i0 = Math.floor(pos);
+    const fr = pos - i0;
+    const v = (spec[i0] * (1 - fr) + (spec[Math.min(nb - 1, i0 + 1)] ?? 0) * fr) / 100;
+    // micro-variation déterministe par barre (évite l'effet « bloc »)
+    const jitter = 0.82 + 0.18 * Math.sin(j * 12.9898 + frame * 0.21) * Math.sin(j * 4.1);
+    const len = (10 + 430 * Math.pow(v, 1.35) * jitter) * local;
+    const ang = -Math.PI / 2 + ((j + 0.5) / HALF) * Math.PI;
+    const alpha = (0.4 + 0.6 * v) * (0.5 + 0.5 * local);
+    ctx.strokeStyle = rgba(mix(accent, COLORS.white, 0.15 * high), alpha);
+    for (const side of [1, -1]) {
+      const c = Math.cos(ang) * side;
+      const s = Math.sin(ang);
+      ctx.beginPath();
+      ctx.moveTo(c * inner, s * inner);
+      ctx.lineTo(c * (inner + len), s * (inner + len));
+      ctx.stroke();
+    }
+  }
+};

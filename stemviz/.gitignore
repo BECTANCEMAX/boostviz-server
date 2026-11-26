@@ -1,0 +1,11 @@
+work/
+output/*
+!output/.gitkeep
+input/*
+!input/.gitkeep
+models/
+remotion/node_modules/
+remotion/public/jobs/
+remotion/out/
+__pycache__/
+.venv/

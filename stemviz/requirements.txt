@@ -1,0 +1,11 @@
+# PyTorch : installer d'abord la version CUDA adaptée (voir README / setup) —
+# RTX 50xx (Blackwell) => CUDA 12.8 minimum : --index-url https://download.pytorch.org/whl/cu128
+torch>=2.7
+torchaudio>=2.7
+demucs==4.0.1
+librosa>=0.10.2
+soundfile>=0.12
+numpy>=1.26
+scipy>=1.11
+pyyaml>=6.0
+pyloudnorm>=0.1.1
