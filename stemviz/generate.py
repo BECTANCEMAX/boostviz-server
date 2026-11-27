@@ -26,7 +26,7 @@ import soundfile as sf
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from pipeline import analysis, features, mixing, physics, separation  # noqa: E402
+from pipeline import analysis, features, mixing, physics, separation, songinfo  # noqa: E402
 from pipeline.config import load_config  # noqa: E402
 
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".webm", ".mp4"}
@@ -127,6 +127,9 @@ def process(src: Path, cfg: dict, args) -> Path:
     out_mp4 = ROOT / "output" / f"{job}.mp4"
     fps = int(cfg["fps"])
     t_all = time.time()
+    if cfg["show_song_name"]:
+        info = songinfo.song_info(src, cfg.get("song_name"))
+        print(f"  nom affiché : {info['artist']} — {info['title']}")
     print(f"\n════════ {src.name} → output/{out_mp4.name} ════════")
 
     step("Décodage audio")
@@ -174,7 +177,9 @@ def process(src: Path, cfg: dict, args) -> Path:
         "version": 1, "job": job, "title": src.stem,
         "fps": fps, "width": cfg["width"], "height": cfg["height"], "durationInFrames": n_frames,
         "accent": cfg["accent_color"], "titles": cfg["titles"], "labels": cfg["ring_labels"],
+        "beatFx": float(cfg["beat_effects"]),
         "cta": {"text": cfg["cta_text"], "sub": cfg["cta_subtext"]},
+        "song": songinfo.song_info(src, cfg.get("song_name")) if cfg["show_song_name"] else None,
         "layout": LAYOUT,
         "timeline": {"tempo": tl.tempo, "bar": tl.bar, "start": tl.start, "drop": tl.drop,
                      "transitions": tl.transitions,
@@ -207,6 +212,7 @@ def main():
     ap.add_argument("--drop", type=float, help="forcer l'instant du drop (s)")
     ap.add_argument("--duration", type=float, help="durée cible (s)")
     ap.add_argument("--seed", type=int)
+    ap.add_argument("--name", help='nom affiché au son complet, ex. "Jamso - Pilote"')
     ap.add_argument("--all", action="store_true", help="retraiter même si la vidéo existe")
     ap.add_argument("--no-render", action="store_true", help="préparer les données sans rendre")
     args = ap.parse_args()
@@ -220,6 +226,8 @@ def main():
         cfg["target_duration"] = args.duration
         cfg["pre_drop_duration"] = args.duration * 0.65
         cfg["post_drop_min"] = args.duration * 0.3
+    if args.name:
+        cfg["song_name"] = args.name
     if args.seed is not None:
         cfg["seed"] = args.seed
 

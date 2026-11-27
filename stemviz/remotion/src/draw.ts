@@ -3,6 +3,7 @@
 import {interpolate} from 'remotion';
 import {COLORS, EASE, FONT, TIMING, hexToRgb, mix, rgba, type RGB} from './theme';
 import type {VizData} from './types';
+import {rhythmAt, type Rhythm} from './rhythm';
 
 const TAU = Math.PI * 2;
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
@@ -59,6 +60,7 @@ export const drawFrame = (ctx: CanvasRenderingContext2D, d: VizData, frame: numb
   const level = feat(d.features.level, frame);
   const low = feat(d.features.low, frame);
   const high = feat(d.features.high, frame);
+  const rh = rhythmAt(d, frame);
 
   // ── flash d'éclatement (décroissance exponentielle depuis la dernière transition)
   let flash = 0;
@@ -82,10 +84,14 @@ export const drawFrame = (ctx: CanvasRenderingContext2D, d: VizData, frame: numb
     ctx.fillStyle = rgba(mix(accentLight, [200, 200, 200], 0.5), 0.16 * flash);
     ctx.fillRect(0, 0, W, H);
   }
+  if (t >= drop && rh.snare > 0.01) {
+    ctx.fillStyle = rgba(accent, 0.05 * rh.snare);
+    ctx.fillRect(0, 0, W, H);
+  }
 
   // repère centré, avec léger « punch » d'échelle à chaque éclatement
-  const punch = 1 + 0.018 * flash;
-  ctx.setTransform(S * punch, 0, 0, S * punch, cx, cy);
+  const punch = 1 + 0.018 * flash + 0.012 * rh.kick + 0.016 * rh.build;
+  ctx.setTransform(S * punch, 0, 0, S * punch, cx + rh.shakeX * S, cy + rh.shakeY * S);
 
   // disque sombre central (profondeur)
   const activeR = stage < 5 ? L.radii[stage] : 170;
@@ -98,9 +104,10 @@ export const drawFrame = (ctx: CanvasRenderingContext2D, d: VizData, frame: numb
   ctx.arc(0, 0, activeR, 0, TAU);
   ctx.fill();
 
-  if (t < drop + 0.05) drawRings(ctx, d, t, frame, accent, accentLight, stage, level, low);
+  drawShockwaves(ctx, d, frame, stage, accent, accentLight, rh);
+  if (t < drop + 0.05) drawRings(ctx, d, t, frame, accent, accentLight, stage, level, low, rh);
   drawParticles(ctx, d, t, accent, accentLight);
-  if (t >= drop - 0.001) drawVisualizer(ctx, d, t, frame, accent, low, high);
+  if (t >= drop - 0.001) drawVisualizer(ctx, d, t, frame, accent, low, high, rh);
   drawBall(ctx, d, t, frame, accentLight);
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -116,6 +123,7 @@ const drawRings = (
   stage: number,
   level: number,
   low: number,
+  rh: Rhythm,
 ) => {
   const {layout: L, timeline: TL} = d;
   ctx.lineCap = 'round';
@@ -137,12 +145,12 @@ const drawRings = (
     const idle = COLORS.ringIdle;
     const col = mix(idle, mix(accentLight, COLORS.white, 0.35), a);
     const idleAlpha = 0.42 + 0.08 * breathe + 0.1 * level;
-    const alpha = idleAlpha + (1 - idleAlpha) * a;
-    const width = 3 + a * (2.2 + 2.6 * low + 1.2 * level);
+    const alpha = Math.min(1, idleAlpha + 0.14 * rh.down * (1 - a) + (1 - idleAlpha) * a);
+    const width = 3 + a * (2.2 + 2.6 * low + 1.2 * level + 2.2 * rh.beat + 3 * rh.kick + 2 * rh.build);
 
     if (a > 0.01) {
       // halo (2 passes larges et transparentes — moins cher qu'un shadowBlur)
-      ctx.strokeStyle = rgba(accent, (0.08 + 0.12 * level) * a);
+      ctx.strokeStyle = rgba(accent, (0.08 + 0.12 * level + 0.1 * rh.beat + 0.22 * rh.build) * a);
       ctx.lineWidth = width + 16 + 10 * low;
       ctx.beginPath();
       ctx.arc(0, 0, R, a0, a1);
@@ -158,6 +166,19 @@ const drawRings = (
     ctx.beginPath();
     ctx.arc(0, 0, R, a0, a1);
     ctx.stroke();
+
+    // montée : les bords de la brèche s'illuminent pendant la dernière mesure avant l'évasion
+    if (i === stage && rh.build > 0.01) {
+      const glow = getGlow();
+      for (const e of [a0, a1]) {
+        const gx = Math.cos(e) * R;
+        const gy = Math.sin(e) * R;
+        const gs = 60 + 130 * rh.build;
+        ctx.globalAlpha = Math.min(1, rh.build);
+        ctx.drawImage(glow, gx - gs / 2, gy - gs / 2, gs, gs);
+      }
+      ctx.globalAlpha = 1;
+    }
   }
 
   // étiquettes au sommet de chaque anneau
@@ -287,13 +308,14 @@ const drawVisualizer = (
   accent: RGB,
   low: number,
   high: number,
+  rh: Rhythm,
 ) => {
   const drop = d.timeline.transitions[4];
   const spec = d.features.spectrum[Math.min(frame, d.features.spectrum.length - 1)];
   const nb = spec.length;
   const HALF = 120; // barres par côté (symétrie gauche/droite)
   const intro = prog(t, drop, TIMING.vizIntro, EASE.out);
-  const pulse = 1 + 0.035 * low;
+  const pulse = 1 + 0.035 * low + 0.04 * rh.kick;
   const inner = 168 * pulse;
 
   // disque central
@@ -319,7 +341,7 @@ const drawVisualizer = (
     const v = (spec[i0] * (1 - fr) + (spec[Math.min(nb - 1, i0 + 1)] ?? 0) * fr) / 100;
     // micro-variation déterministe par barre (évite l'effet « bloc »)
     const jitter = 0.82 + 0.18 * Math.sin(j * 12.9898 + frame * 0.21) * Math.sin(j * 4.1);
-    const len = (10 + 430 * Math.pow(v, 1.35) * jitter) * local;
+    const len = (10 + 430 * Math.pow(v, 1.35) * jitter) * local * (1 + 0.2 * rh.kick);
     const ang = -Math.PI / 2 + ((j + 0.5) / HALF) * Math.PI;
     const alpha = (0.3 + 0.6 * v) * (0.5 + 0.5 * local);
     ctx.strokeStyle = rgba(mix(accent, COLORS.white, 0.15 * high), alpha);
@@ -331,5 +353,35 @@ const drawVisualizer = (
       ctx.lineTo(c * (inner + len), s * (inner + len));
       ctx.stroke();
     }
+  }
+};
+
+// Onde de choc sur chaque 1er temps de mesure (à partir de 1/5)
+const drawShockwaves = (
+  ctx: CanvasRenderingContext2D,
+  d: VizData,
+  frame: number,
+  stage: number,
+  accent: RGB,
+  accentLight: RGB,
+  rh: Rhythm,
+) => {
+  if (rh.fx <= 0) return;
+  const {fps, timeline: TL, features: F} = d;
+  const DUR = 0.85 * fps;
+  for (let i = F.downbeats.length - 1; i >= 0; i--) {
+    const f0 = F.downbeats[i];
+    if (f0 > frame) continue;
+    if (frame - f0 > DUR) break;
+    if (f0 < TL.transitionFrames[0]) break;
+    const st = stageAt(d, f0 / fps + 1e-6);
+    const R0 = st < 5 ? d.layout.radii[st] : 168;
+    const p = EASE.out((frame - f0) / DUR);
+    const strong = st >= 5 ? 1 : 0.55 + 0.1 * st;
+    ctx.strokeStyle = rgba(st >= 5 ? accent : accentLight, 0.5 * strong * Math.pow(1 - p, 2) * Math.min(1, rh.fx));
+    ctx.lineWidth = 3.5 * (1 - p) + 0.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, R0 + (st >= 5 ? 520 : 200) * p, 0, TAU);
+    ctx.stroke();
   }
 };

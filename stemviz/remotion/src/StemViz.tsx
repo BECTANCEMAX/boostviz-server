@@ -17,6 +17,7 @@ import {loadData, resolveJob} from './data';
 import {drawFrame, stageAt} from './draw';
 import {COLORS, EASE, FONT, TIMING, hexToRgb, rgba} from './theme';
 import type {Props, VizData} from './types';
+import {rhythmAt} from './rhythm';
 
 const useVizData = (jobProp: string) => {
   const [data, setData] = useState<VizData | null>(null);
@@ -65,6 +66,8 @@ const Titles: React.FC<{data: VizData}> = ({data}) => {
   const scale = stage === 0 ? 1 : interpolate(pop, [0, 1], [1.22, 1]);
   const opacity = stage === 0 ? 1 : interpolate(since, [0, 0.07 * fps], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
   const y = stage === 0 ? 0 : interpolate(pop, [0, 1], [10, 0]);
+  const rh = rhythmAt(data, frame);
+  const beatScale = 1 + (stage >= 5 ? 0.035 * rh.kick : 0.012 * rh.beat);
   const counterOpacity = stage === 0 ? 1 : interpolate(since, [0.03 * fps, 0.14 * fps], [0.2, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
 
   return (
@@ -80,7 +83,7 @@ const Titles: React.FC<{data: VizData}> = ({data}) => {
           fontSize: 88 * S,
           letterSpacing: -1.5 * S,
           lineHeight: 1,
-          transform: `translateY(${y * S}px) scale(${scale})`,
+          transform: `translateY(${y * S}px) scale(${scale * beatScale})`,
           opacity,
           textShadow: `0 0 ${24 * S}px rgba(255,255,255,0.12)`,
         }}
@@ -97,7 +100,7 @@ const Titles: React.FC<{data: VizData}> = ({data}) => {
           fontWeight: 600,
           fontSize: 36 * S,
           letterSpacing: 2 * S,
-          opacity: counterOpacity,
+          opacity: Math.min(1, counterOpacity * (0.8 + 0.2 * rh.beat + 0.2)),
         }}
       >
         {stage} / 5
@@ -154,6 +157,86 @@ const Cta: React.FC<{data: VizData}> = ({data}) => {
   );
 };
 
+// Nom du morceau dans le disque central, à l'arrivée du son complet
+const SongName: React.FC<{data: VizData}> = ({data}) => {
+  const frame = useCurrentFrame();
+  const {fps, width} = useVideoConfig();
+  const song = data.song;
+  if (!song || !song.title) return null;
+  const S = width / 1080;
+  const start = data.timeline.transitionFrames[4] + Math.round(0.18 * fps);
+  if (frame < start) return null;
+  const rh = rhythmAt(data, frame);
+  const accent = hexToRgb(data.accent);
+  const title = song.title.toUpperCase();
+  const artist = (song.artist || '').toUpperCase();
+  // taille auto pour tenir dans le disque (~280 px)
+  const titleSize = Math.max(28, Math.min(78, 290 / (title.length * 0.64)));
+  const artistSize = Math.max(18, Math.min(30, 250 / (Math.max(1, artist.length) * 0.8)));
+  const sTitle = spring({frame: frame - start, fps, config: {damping: 13, stiffness: 180, mass: 0.7}});
+  const sArtist = spring({frame: frame - start - Math.round(0.1 * fps), fps, config: {damping: 16, stiffness: 160}});
+  const sLine = spring({frame: frame - start - Math.round(0.2 * fps), fps, config: {damping: 20, stiffness: 140}});
+  const breathe = 1 + 0.035 * rh.kick + 0.006 * Math.sin((frame / fps) * 2.2);
+  return (
+    <AbsoluteFill style={{fontFamily: FONT, pointerEvents: 'none'}}>
+      <div
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          top: data.layout.cy * S,
+          transform: `translateY(-50%) scale(${breathe})`,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 10 * S,
+        }}
+      >
+        {artist ? (
+          <div
+            style={{
+              color: rgba(accent, 1),
+              fontWeight: 800,
+              fontSize: artistSize * S,
+              letterSpacing: 5 * S,
+              opacity: sArtist,
+              transform: `translateY(${(1 - sArtist) * 14 * S}px)`,
+            }}
+          >
+            {artist}
+          </div>
+        ) : null}
+        <div
+          style={{
+            color: 'white',
+            fontWeight: 900,
+            fontSize: titleSize * S,
+            letterSpacing: -0.5 * S,
+            lineHeight: 1,
+            maxWidth: 300 * S,
+            textAlign: 'center',
+            opacity: Math.min(1, sTitle * 1.4),
+            transform: `scale(${interpolate(sTitle, [0, 1], [0.55, 1])})`,
+            filter: `blur(${(1 - Math.min(1, sTitle)) * 6 * S}px)`,
+            textShadow: `0 0 ${18 * S}px ${rgba(accent, 0.35 + 0.4 * rh.kick)}`,
+          }}
+        >
+          {title}
+        </div>
+        <div
+          style={{
+            width: 70 * S * sLine,
+            height: 3 * S,
+            borderRadius: 2 * S,
+            backgroundColor: rgba(accent, 0.8),
+            opacity: sLine,
+          }}
+        />
+      </div>
+    </AbsoluteFill>
+  );
+};
+
 const Fades: React.FC<{data: VizData}> = ({data}) => {
   const frame = useCurrentFrame();
   const {fps, durationInFrames} = useVideoConfig();
@@ -192,6 +275,7 @@ export const StemViz: React.FC<Props> = ({job}) => {
       <Html5Audio src={staticFile(`jobs/${data.job}/audio.wav`)} />
       <Canvas data={data} />
       <Titles data={data} />
+      <SongName data={data} />
       <Cta data={data} />
       <Grain />
       <Fades data={data} />

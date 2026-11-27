@@ -82,6 +82,28 @@ Tous les réglages (couleur, textes, appel à l'action, durées, coupure du filt
 * visualiseur 5/5 : spectre FFT log 64 bandes interpolé sur 300 barres symétriques,
   pulsation sur les graves.
 
+### Effets calés sur le rythme (`beat_effects` dans config.yaml, 0 → 1.5)
+
+* **chaque temps** : l'anneau actif pulse (épaisseur + halo), le compteur `k / 5` respire ;
+* **chaque 1ᵉʳ temps de mesure** : une onde de choc part de l'anneau actif (au 5/5, du disque
+  central, plus large) et les anneaux inactifs s'illuminent ;
+* **montée** : pendant la dernière mesure avant chaque transition, les bords de la brèche
+  s'allument et la caméra avance légèrement — puis éclatement pile sur le temps ;
+* **grosse caisse** (détectée sur la batterie séparée, active dès 4/5) : punch de zoom, au 5/5
+  secousse de caméra, barres du visualiseur +20 %, titre et nom du morceau qui pulsent ;
+* **caisse claire** : léger flash coloré au 5/5.
+
+Les tempos « half-time » (trap/drill ~70 BPM) sont doublés automatiquement, et le drop est
+recalé sur l'entrée réelle basse + batterie (à ±2 temps près).
+
+### Nom du morceau
+
+Au « SON COMPLET », l'artiste et le titre apparaissent dans le disque central (taille
+automatique). Ils sont lus dans le tag titre ou le nom du fichier au format `Artiste - Titre`.
+Les mentions du type « (Clip officiel) », « [Official Video] » ou « Visualizer » sont retirées.
+Pour forcer le nom : `--name "Jamso - Pilote"` ou `song_name:` dans config.yaml ;
+pour le masquer : `show_song_name: false`.
+
 ## GPU NVIDIA
 
 * **Demucs** tourne sur CUDA automatiquement (`device: auto`) — c'est le gros gain :

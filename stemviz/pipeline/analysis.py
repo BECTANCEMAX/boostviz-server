@@ -50,6 +50,11 @@ def beat_grid(mix_mono: np.ndarray, sr: int, low_mono: np.ndarray | None = None)
         tempo /= 2
         beats = beats[::2]
     beats = np.asarray(beats)
+    # Tempo « half-time » (trap/drill ~70 BPM) : on double la grille pour des mesures ~2 s
+    while tempo < 88 and len(beats) > 1:
+        tempo *= 2
+        mids = (beats[:-1] + beats[1:]) / 2
+        beats = np.sort(np.concatenate([beats, mids]))
     if len(beats) < 16:
         raise RuntimeError("pas assez de temps détectés — morceau trop court ou sans rythme ?")
 
@@ -62,12 +67,12 @@ def beat_grid(mix_mono: np.ndarray, sr: int, low_mono: np.ndarray | None = None)
 
 
 def choose_passage(cfg: dict, duration: float, sr: int, mix: np.ndarray,
-                   stems: dict[str, np.ndarray]) -> Timeline:
+                   stems: dict[str, np.ndarray], _grid=None) -> Timeline:
     """Choisit le drop (passage le plus « explosif » précédé de voix) et cale les étapes sur les mesures."""
     mono = lambda a: a.mean(0) if a.ndim == 2 else a  # noqa: E731
     mix_m = mono(mix)
     low = mono(stems["bass"]) + mono(stems["drums"])
-    tempo, beats, downbeats = beat_grid(mix_m, sr, low)
+    tempo, beats, downbeats = _grid if _grid else beat_grid(mix_m, sr, low)
     bar = float(np.median(np.diff(downbeats)))
 
     env = {k: _env(mono(v), sr) for k, v in stems.items()}
@@ -119,6 +124,25 @@ def choose_passage(cfg: dict, duration: float, sr: int, mix: np.ndarray,
         raise RuntimeError("morceau trop court pour la durée demandée")
 
     j, st = best
+
+    # ─── recalage : le drop doit tomber sur l'entrée réelle basse + batterie.
+    # On teste les temps voisins (±2) ; si un autre temps marque mieux l'attaque,
+    # on décale la phase des mesures et on recalcule tout autour de ce temps.
+    if _grid is None:
+        lowenv = env["bass"] / p90["bass"] + env["drums"] / p90["drums"]
+        d = st[-1]
+        bi = int(np.argmin(np.abs(beats - d)))
+
+        def jump(b):
+            return _mean(lowenv, b, b + 0.5) - _mean(lowenv, b - 0.5, b - 0.02)
+
+        cand = [k for k in range(bi - 2, bi + 3) if 0 <= k < len(beats)]
+        kbest = max(cand, key=lambda k: jump(beats[k]))
+        if kbest != bi and jump(beats[kbest]) > 1.15 * jump(beats[bi]) + 0.05:
+            new_db = beats[kbest % 4::4]
+            print(f"  · drop recalé {d:.2f}s → {beats[kbest]:.2f}s (entrée basse/batterie)")
+            sub = dict(cfg, drop_time=float(beats[kbest]))
+            return choose_passage(sub, duration, sr, mix, stems, _grid=(tempo, beats, new_db))
     start, drop = st[0], st[-1]
     end = db[j + n_post]
     rel = lambda t: float(t - start)  # noqa: E731

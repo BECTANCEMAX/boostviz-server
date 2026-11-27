@@ -73,6 +73,22 @@ def extract(out_audio: np.ndarray, stems_seg: dict[str, np.ndarray], sr: int, fp
                                         backtrack=False, delta=0.12, wait=int(fps * 0.09))
         onsets[name] = [(int(f), float(min(env[f], 1.5))) for f in fr if f < n_frames]
 
+    # ── coups de grosse caisse / caisse claire (batterie séparée, filtrée)
+    from scipy.signal import butter, sosfiltfilt
+
+    drums = stems_seg["drums"].mean(0)
+
+    def hits(sig, delta, min_gap):
+        env = librosa.onset.onset_strength(y=sig, sr=sr, hop_length=hop)
+        env = env / (np.percentile(env, 99.5) + 1e-9)
+        fr = librosa.onset.onset_detect(onset_envelope=env, sr=sr, hop_length=hop, backtrack=False,
+                                        delta=delta, wait=int(fps * min_gap))
+        return [(int(f), float(min(env[f], 1.5))) for f in fr if f < n_frames and env[f] > 0.25]
+
+    kick_sig = sosfiltfilt(butter(4, 140, btype="low", fs=sr, output="sos"), drums)
+    snare_sig = sosfiltfilt(butter(4, [1500, 8000], btype="band", fs=sr, output="sos"), drums)
+    kicks, snares = hits(kick_sig, 0.15, 0.12), hits(snare_sig, 0.2, 0.15)
+
     # temps / mesures en numéros d'image
     beat_frames = [int(round(b * fps)) for b in tl.beats if 0 <= b * fps < n_frames]
     down_frames = [int(round(b * fps)) for b in tl.downbeats if 0 <= b * fps < n_frames]
@@ -82,6 +98,6 @@ def extract(out_audio: np.ndarray, stems_seg: dict[str, np.ndarray], sr: int, fp
         "level": q(level), "low": q(low), "mid": q(mid), "high": q(high),
         "spectrum": np.round(spec_n.T * 100).astype(int).tolist(),  # [frame][band]
         "stems": {k: q(v) for k, v in stem_level.items()},
-        "onsets": onsets, "beats": beat_frames, "downbeats": down_frames,
+        "onsets": onsets, "kicks": kicks, "snares": snares, "beats": beat_frames, "downbeats": down_frames,
         "_level": level,  # brut (pour la physique, non exporté)
     }

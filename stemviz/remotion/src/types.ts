@@ -18,6 +18,8 @@ export type VizData = {
   accent: string;
   titles: string[];
   labels: string[];
+  beatFx?: number;
+  song?: {artist: string; title: string} | null;
   cta: {text: string; sub: string};
   layout: {
     cx: number;
@@ -50,6 +52,8 @@ export type VizData = {
     spectrum: number[][];
     stems: Record<string, number[]>;
     onsets: Record<string, [number, number][]>;
+    kicks?: [number, number][];
+    snares?: [number, number][];
     beats: number[];
     downbeats: number[];
   };

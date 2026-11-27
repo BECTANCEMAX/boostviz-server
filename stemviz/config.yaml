@@ -31,6 +31,14 @@ ring_labels: ["VOIX", "MÉLODIE", "BASSE", "BATTERIE", "DROP"]
 cta_text: "ABONNE-TOI POUR LE PROCHAIN DROP"
 cta_subtext: "plusieurs sons par jour"
 
+# Nom du morceau affiché dans le disque central au « SON COMPLET »
+show_song_name: true
+# null = détection auto (tags / nom du fichier « Artiste - Titre »), sinon ex. "Jamso - Pilote"
+song_name: null
+
+# Intensité des effets calés sur le rythme (0 = désactivés, 1 = normal, 1.5 = fort)
+beat_effects: 1.0
+
 # Fréquence de coupure du filtre « voix étouffée » (Hz)
 muffle_cutoff: 550
 
