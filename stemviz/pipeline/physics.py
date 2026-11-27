@@ -120,7 +120,8 @@ def simulate(radii: list[float], ball_r: float, ring_w: float, gap_half: float,
             print(f"  ! anneau {i}: aucune configuration parfaite, repli")
         _, n, k, w, phi = best
         rings.append({"radius": R, "omega": w, "phase": phi, "k": k, "escape": T,
-                      "bounces": [t_at(S_at(t_start) + path[j][0] / k, t_start) for j in range(n)]})
+                      "bounces": [t_at(S_at(t_start) + path[j][0] / k, t_start) for j in range(n)],
+                      "angles": [round(path[j][2], 4) for j in range(n)]})
         # segments du trajet pour cette étape
         prev_p, prev_t = p.copy(), t_start
         for j in range(n + 1):
@@ -174,6 +175,19 @@ def particles(rings: list[dict], gap_half: float, onsets: dict, transitions: lis
             vx = math.cos(a) * radial - math.sin(a) * tang
             vy = math.sin(a) * radial + math.cos(a) * tang
             ev.append([T, x, y, vx, vy, rng.uniform(0.9, 2.2), rng.uniform(2.0, 5.0), 0])
+
+    # petites étincelles à chaque impact de la balle sur un anneau
+    for r in rings:
+        R = r["radius"]
+        for tb, ab in zip(r["bounces"], r.get("angles", [])):
+            for _ in range(7):
+                a = ab + rng.normal(0, 0.06)
+                inward = rng.uniform(40, 160)
+                tang = rng.normal(0, 120)
+                vx = -math.cos(a) * inward - math.sin(a) * tang
+                vy = -math.sin(a) * inward + math.cos(a) * tang
+                ev.append([tb, (R - 4) * math.cos(a), (R - 4) * math.sin(a), vx, vy,
+                           rng.uniform(0.3, 0.6), rng.uniform(2.0, 3.6), 1])
 
     # étincelles sur les attaques des pistes audibles
     unlock = {"vocals": 0, "other": 1, "bass": 2, "drums": 3}

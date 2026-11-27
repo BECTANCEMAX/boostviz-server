@@ -96,6 +96,21 @@ Tous les réglages (couleur, textes, appel à l'action, durées, coupure du filt
 Les tempos « half-time » (trap/drill ~70 BPM) sont doublés automatiquement, et le drop est
 recalé sur l'entrée réelle basse + batterie (à ±2 temps près).
 
+### Pochette au son complet
+
+Au « SON COMPLET », la pochette apparaît au centre du visualiseur (entrée animée, pulsation sur
+la grosse caisse) à la place du nom du morceau. Recherche automatique, dans cet ordre :
+`--cover chemin.jpg` → une image **du même nom que la musique** dans `input/`
+(ex. `L2B - CYBERTESLA.mp3` + `L2B - CYBERTESLA.png`) → la pochette intégrée au MP3 si elle est
+carrée. `cover_shape: square` (pochette entière, coins arrondis, par défaut) ou `circle`.
+Sans pochette trouvée, le nom du morceau s'affiche à la place.
+
+### Anneaux élastiques
+
+À chaque impact, l'anneau se bombe sous la balle puis rebondit (oscillation amortie), deux
+ondes partent le long de l'anneau dans les deux sens, et un éclat lumineux et quelques étincelles
+jaillissent au point de contact.
+
 ### Nom du morceau
 
 Au « SON COMPLET », l'artiste et le titre apparaissent dans le disque central (taille

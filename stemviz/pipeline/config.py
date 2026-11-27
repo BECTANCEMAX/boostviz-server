@@ -18,6 +18,9 @@ DEFAULTS = {
     "cta_subtext": "plusieurs sons par jour",
     "muffle_cutoff": 550,
     "show_song_name": True,
+    "show_cover": True,
+    "cover": None,
+    "cover_shape": "square",
     "song_name": None,
     "beat_effects": 1.0,
     "demucs_model": "htdemucs",
@@ -38,7 +41,7 @@ def load_config(path: Path | None) -> dict:
     if path and Path(path).exists():
         with open(path, encoding="utf-8") as f:
             user = yaml.safe_load(f) or {}
-        cfg.update({k: v for k, v in user.items() if v is not None or k in ("drop_time", "song_name")})
+        cfg.update({k: v for k, v in user.items() if v is not None or k in ("drop_time", "song_name", "cover")})
     if len(cfg["titles"]) != 6 or len(cfg["ring_labels"]) != 5:
         raise ValueError("config: 'titles' doit contenir 6 entrées et 'ring_labels' 5 entrées")
     return cfg

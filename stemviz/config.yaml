@@ -31,7 +31,14 @@ ring_labels: ["VOIX", "MÉLODIE", "BASSE", "BATTERIE", "DROP"]
 cta_text: "ABONNE-TOI POUR LE PROCHAIN DROP"
 cta_subtext: "plusieurs sons par jour"
 
-# Nom du morceau affiché dans le disque central au « SON COMPLET »
+# Pochette affichée dans le disque central au « SON COMPLET » (remplace le nom du morceau).
+# Recherche : --cover, puis une image du même nom que la musique dans input/
+# (ex. « L2B - CYBERTESLA.mp3 » + « L2B - CYBERTESLA.jpg »), puis la pochette intégrée au MP3.
+show_cover: true
+cover: null
+cover_shape: square          # square (pochette entière, coins arrondis) | circle (disque, coins coupés)
+
+# Nom du morceau affiché (utilisé si aucune pochette n'est trouvée) dans le disque central au « SON COMPLET »
 show_song_name: true
 # null = détection auto (tags / nom du fichier « Artiste - Titre »), sinon ex. "Jamso - Pilote"
 song_name: null

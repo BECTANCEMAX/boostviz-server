@@ -5,6 +5,7 @@ import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {
   AbsoluteFill,
   Html5Audio,
+  Img,
   continueRender,
   delayRender,
   interpolate,
@@ -158,6 +159,45 @@ const Cta: React.FC<{data: VizData}> = ({data}) => {
 };
 
 // Nom du morceau dans le disque central, à l'arrivée du son complet
+// Pochette dans le disque central, à l'arrivée du son complet (remplace le nom du morceau)
+const Cover: React.FC<{data: VizData}> = ({data}) => {
+  const frame = useCurrentFrame();
+  const {fps, width} = useVideoConfig();
+  const S = width / 1080;
+  const start = data.timeline.transitionFrames[4] + Math.round(0.12 * fps);
+  if (frame < start - 1) return null;
+  const rh = rhythmAt(data, frame);
+  const accent = hexToRgb(data.accent);
+  const enter = spring({frame: frame - start, fps, config: {damping: 12, stiffness: 170, mass: 0.7}});
+  const ringIn = spring({frame: frame - start - Math.round(0.12 * fps), fps, config: {damping: 20, stiffness: 120}});
+  const square = data.coverShape !== 'circle';
+  const size = (square ? 300 : 304) * S;
+  const t = frame / fps;
+  const scale = interpolate(enter, [0, 1], [0.4, 1]) * (1 + 0.04 * rh.kick + 0.006 * Math.sin(t * 2.2));
+  const rot = interpolate(enter, [0, 1], [-25, 0]) + Math.sin(t * 0.7) * 1.2;
+  return (
+    <AbsoluteFill style={{pointerEvents: 'none'}}>
+      <div
+        style={{
+          position: 'absolute',
+          left: (width - size) / 2,
+          top: data.layout.cy * S - size / 2,
+          width: size,
+          height: size,
+          borderRadius: square ? 18 * S : '50%',
+          overflow: 'hidden',
+          opacity: Math.min(1, enter * 1.5),
+          transform: `scale(${scale}) rotate(${rot}deg)`,
+          filter: `blur(${(1 - Math.min(1, enter)) * 8 * S}px) brightness(${1 + 0.18 * rh.kick})`,
+          boxShadow: `0 0 ${(30 + 40 * rh.kick) * S}px ${rgba(accent, 0.25 + 0.35 * rh.kick)}, 0 0 0 ${3 * S * ringIn}px ${rgba(accent, 0.85 * ringIn)}`,
+        }}
+      >
+        <Img src={staticFile(`jobs/${data.job}/${data.cover}`)} style={{width: '100%', height: '100%', objectFit: 'cover'}} />
+      </div>
+    </AbsoluteFill>
+  );
+};
+
 const SongName: React.FC<{data: VizData}> = ({data}) => {
   const frame = useCurrentFrame();
   const {fps, width} = useVideoConfig();
@@ -275,7 +315,7 @@ export const StemViz: React.FC<Props> = ({job}) => {
       <Html5Audio src={staticFile(`jobs/${data.job}/audio.wav`)} />
       <Canvas data={data} />
       <Titles data={data} />
-      <SongName data={data} />
+      {data.cover ? <Cover data={data} /> : <SongName data={data} />}
       <Cta data={data} />
       <Grain />
       <Fades data={data} />

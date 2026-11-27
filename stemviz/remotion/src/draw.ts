@@ -148,24 +148,44 @@ const drawRings = (
     const alpha = Math.min(1, idleAlpha + 0.14 * rh.down * (1 - a) + (1 - idleAlpha) * a);
     const width = 3 + a * (2.2 + 2.6 * low + 1.2 * level + 2.2 * rh.beat + 3 * rh.kick + 2 * rh.build);
 
+    // impacts récents de la balle sur cet anneau → déformation élastique
+    const impacts: Impact[] = [];
+    if (i === stage && ring.angles) {
+      for (let k = ring.bounces.length - 1; k >= 0; k--) {
+        const tau = t - ring.bounces[k];
+        if (tau < 0) continue;
+        if (tau > IMPACT_LIFE) break;
+        impacts.push({tau, ang: ring.angles[k] + ring.omega * tau});
+      }
+    }
+    const path = ringPath(R, a0, a1, impacts);
+
     if (a > 0.01) {
       // halo (2 passes larges et transparentes — moins cher qu'un shadowBlur)
       ctx.strokeStyle = rgba(accent, (0.08 + 0.12 * level + 0.1 * rh.beat + 0.22 * rh.build) * a);
       ctx.lineWidth = width + 16 + 10 * low;
-      ctx.beginPath();
-      ctx.arc(0, 0, R, a0, a1);
-      ctx.stroke();
+      ctx.stroke(path);
       ctx.strokeStyle = rgba(accentLight, (0.12 + 0.12 * level) * a);
       ctx.lineWidth = width + 6;
-      ctx.beginPath();
-      ctx.arc(0, 0, R, a0, a1);
-      ctx.stroke();
+      ctx.stroke(path);
     }
     ctx.strokeStyle = rgba(col, alpha);
     ctx.lineWidth = width;
-    ctx.beginPath();
-    ctx.arc(0, 0, R, a0, a1);
-    ctx.stroke();
+    ctx.stroke(path);
+
+    // éclat lumineux au point d'impact
+    if (impacts.length) {
+      const glow = getGlow();
+      for (const im of impacts) {
+        const e = Math.exp(-im.tau * 9);
+        if (e < 0.02) continue;
+        const rr = R + impactDisp(im, im.ang);
+        const gs = 70 + 60 * e;
+        ctx.globalAlpha = 0.9 * e;
+        ctx.drawImage(glow, Math.cos(im.ang) * rr - gs / 2, Math.sin(im.ang) * rr - gs / 2, gs, gs);
+      }
+      ctx.globalAlpha = 1;
+    }
 
     // montée : les bords de la brèche s'illuminent pendant la dernière mesure avant l'évasion
     if (i === stage && rh.build > 0.01) {
@@ -316,7 +336,8 @@ const drawVisualizer = (
   const HALF = 120; // barres par côté (symétrie gauche/droite)
   const intro = prog(t, drop, TIMING.vizIntro, EASE.out);
   const pulse = 1 + 0.035 * low + 0.04 * rh.kick;
-  const inner = 168 * pulse;
+  const squareCover = !!d.cover && d.coverShape !== 'circle';
+  const inner = (squareCover ? 226 : 168) * pulse;
 
   // disque central
   ctx.fillStyle = 'rgba(0,0,0,0.9)';
@@ -384,4 +405,45 @@ const drawShockwaves = (
     ctx.arc(0, 0, R0 + (st >= 5 ? 520 : 200) * p, 0, TAU);
     ctx.stroke();
   }
+};
+
+// ── Déformation élastique des anneaux quand la balle les percute
+type Impact = {tau: number; ang: number};
+const IMPACT_LIFE = 0.9; // s
+const angDiff = (a: number, b: number) => {
+  const d = (((a - b) % TAU) + TAU * 1.5) % TAU - Math.PI;
+  return d;
+};
+// déplacement radial (px, positif = vers l'extérieur) d'un point d'angle th
+const impactDisp = (im: Impact, th: number) => {
+  const {tau} = im;
+  const env = Math.exp(-tau * 5.2);
+  const osc = Math.cos(TAU * 6.5 * tau);
+  const sigma = 0.3 + 1.1 * tau;
+  const dl = angDiff(th, im.ang);
+  // bosse locale qui s'étale + deux ondes qui se propagent le long de l'anneau
+  const local = Math.exp(-(dl * dl) / (2 * sigma * sigma));
+  const w1 = angDiff(th, im.ang + 2.8 * tau);
+  const w2 = angDiff(th, im.ang - 2.8 * tau);
+  const travel = Math.exp(-(w1 * w1) / 0.08) + Math.exp(-(w2 * w2) / 0.08);
+  const whole = 0.18 * Math.sin(TAU * 4 * tau) * Math.exp(-tau * 4);
+  return 15 * env * (osc * local + 0.35 * travel * Math.max(0, 1 - tau * 1.4)) + 15 * whole;
+};
+const ringPath = (R: number, a0: number, a1: number, impacts: Impact[]) => {
+  const p = new Path2D();
+  if (!impacts.length) {
+    p.arc(0, 0, R, a0, a1);
+    return p;
+  }
+  const n = Math.max(24, Math.ceil((a1 - a0) / 0.018));
+  for (let k = 0; k <= n; k++) {
+    const th = a0 + ((a1 - a0) * k) / n;
+    let r = R;
+    for (const im of impacts) r += impactDisp(im, th);
+    const x = Math.cos(th) * r;
+    const y = Math.sin(th) * r;
+    if (k === 0) p.moveTo(x, y);
+    else p.lineTo(x, y);
+  }
+  return p;
 };

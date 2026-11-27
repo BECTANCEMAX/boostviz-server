@@ -26,7 +26,7 @@ import soundfile as sf
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from pipeline import analysis, features, mixing, physics, separation, songinfo  # noqa: E402
+from pipeline import analysis, features, mixing, physics, separation, songinfo, cover  # noqa: E402
 from pipeline.config import load_config  # noqa: E402
 
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".webm", ".mp4"}
@@ -188,6 +188,15 @@ def process(src: Path, cfg: dict, args) -> Path:
         "rings": sim["rings"], "ball": sim["ball"], "ballSub": sim["sub"],
         "particles": parts, "features": feats,
     }
+    cover_name = None
+    if cfg["show_cover"]:
+        img, origin = cover.find_cover(src, cfg.get("cover"))
+        if img:
+            cover.export_cover(img, pub / "cover.png")
+            cover_name = "cover.png"
+        print(f"  · pochette : {origin}")
+    data["cover"] = cover_name
+    data["coverShape"] = cfg["cover_shape"]
     (REMOTION / "public" / "jobs" / "latest.json").write_text(json.dumps({"job": job}), encoding="utf-8")
     with open(pub / "data.json", "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
@@ -212,6 +221,7 @@ def main():
     ap.add_argument("--drop", type=float, help="forcer l'instant du drop (s)")
     ap.add_argument("--duration", type=float, help="durée cible (s)")
     ap.add_argument("--seed", type=int)
+    ap.add_argument("--cover", help="image de pochette à afficher au son complet")
     ap.add_argument("--name", help='nom affiché au son complet, ex. "Jamso - Pilote"')
     ap.add_argument("--all", action="store_true", help="retraiter même si la vidéo existe")
     ap.add_argument("--no-render", action="store_true", help="préparer les données sans rendre")
@@ -226,6 +236,8 @@ def main():
         cfg["target_duration"] = args.duration
         cfg["pre_drop_duration"] = args.duration * 0.65
         cfg["post_drop_min"] = args.duration * 0.3
+    if args.cover:
+        cfg["cover"] = args.cover
     if args.name:
         cfg["song_name"] = args.name
     if args.seed is not None:

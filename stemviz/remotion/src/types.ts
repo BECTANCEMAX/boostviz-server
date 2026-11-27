@@ -5,6 +5,7 @@ export type Ring = {
   k: number;
   escape: number;
   bounces: number[];
+  angles?: number[];
 };
 
 export type VizData = {
@@ -20,6 +21,8 @@ export type VizData = {
   labels: string[];
   beatFx?: number;
   song?: {artist: string; title: string} | null;
+  cover?: string | null;
+  coverShape?: 'square' | 'circle';
   cta: {text: string; sub: string};
   layout: {
     cx: number;
