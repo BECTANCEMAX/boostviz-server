@@ -1,6 +1,8 @@
 """Analyse musicale : BPM, temps forts, premiers temps de mesure, choix du passage."""
 from __future__ import annotations
 
+import itertools
+import os
 from dataclasses import dataclass, field
 
 import librosa
@@ -79,70 +81,100 @@ def choose_passage(cfg: dict, duration: float, sr: int, mix: np.ndarray,
     env["mix"] = _env(mix_m, sr)
     p90 = {k: np.percentile(v, 90) + 1e-9 for k, v in env.items()}
 
-    # ─── nombre de mesures par étape ───
+    # ─── longueurs d'étape (en mesures) ───
     n_pre = max(5, int(round(cfg["pre_drop_duration"] / bar)))
     weights = np.array([0.75, 1.0, 1.05, 1.0, 1.1])
-    raw = weights / weights.sum() * n_pre
-    bars = np.maximum(1, np.floor(raw)).astype(int)
-    for i in np.argsort(-(raw - np.floor(raw))):
-        if bars.sum() >= n_pre:
-            break
-        bars[i] += 1
-    while bars.sum() > n_pre:
-        bars[np.argmax(bars)] -= 1
+    nominal = weights / weights.sum() * n_pre * bar          # durée idéale de chaque étape (s)
+    max_bars = max(3, int(np.ceil(nominal.max() * 1.7 / bar)))
+    allocs = []
+    for N in (n_pre - 1, n_pre, n_pre + 1):
+        if N < 5:
+            continue
+        for combo in itertools.product(range(1, max_bars + 1), repeat=5):
+            if sum(combo) == N:
+                L = np.array(combo) * bar
+                shape = float(np.exp(-0.8 * np.sum(((L - nominal) / nominal) ** 2)))
+                allocs.append((np.array(combo), shape))
     n_post = max(1, int(np.ceil(cfg["post_drop_min"] / bar)))
     while n_pre * bar + n_post * bar < cfg["target_duration"] - bar * 0.5:
         n_post += 1
 
-    db = list(downbeats)
-    cands = range(n_pre, len(db) - n_post) if cfg.get("drop_time") is None else \
-        [int(np.argmin(np.abs(downbeats - float(cfg["drop_time"]))))]
+    # présence (fraction du temps où la piste est audible) en O(1) grâce aux sommes cumulées
+    thr = {k: 0.3 * p90[k] for k in ("vocals", "other", "bass", "drums")}
+    # max glissant : une batterie « clairsemée » (coups espacés) compte comme présente
+    from scipy.ndimage import maximum_filter1d
 
-    best, best_score = None, -1.0
-    for j in cands:
-        if j < n_pre or j + n_post >= len(db):
+    hold = {"vocals": 0.4, "other": 0.4, "bass": 0.6, "drums": 0.9}
+    csum = {k: np.concatenate([[0], np.cumsum(
+        maximum_filter1d(env[k], size=max(1, int(hold[k] * ENV_RATE))) > thr[k])]) for k in thr}
+
+    def pres(k, a, b):
+        i = int(np.clip(a * ENV_RATE, 0, len(csum[k]) - 1))
+        j_ = int(np.clip(b * ENV_RATE, 0, len(csum[k]) - 1))
+        return (csum[k][j_] - csum[k][i]) / max(j_ - i, 1)
+
+    # piste qu'on doit entendre arriver à chaque étape
+    stage_stem = ("vocals", "vocals", "other", "bass", "drums")
+
+    win = int(10 * ENV_RATE)
+    peak = max(np.convolve(env["mix"], np.ones(win) / win, mode="valid").max(), 1e-9)
+    lowenv = env["bass"] / p90["bass"] + env["drums"] / p90["drums"]
+
+    # ─── 1. « drops » explicites : retour brutal basse + batterie après une coupure ───
+    def jump(b):
+        post_, pre_ = _mean(lowenv, b + 0.02, b + 2.5), _mean(lowenv, b - 3.2, b - 0.15)
+        return float(np.clip((post_ - pre_) / (post_ + 1e-9), 0, 1))
+
+    jumps = np.array([jump(b) for b in beats])
+    events = [k for k in range(len(beats))
+              if jumps[k] >= 0.45 and jumps[k] == jumps[max(0, k - 2):k + 3].max()]
+
+    # candidats : (indice du temps du drop, force de l'attaque)
+    if cfg.get("drop_time") is not None:
+        k = int(np.argmin(np.abs(beats - float(cfg["drop_time"]))))
+        cand_beats = [(k, max(jumps[k], 0.3))]
+    elif events:
+        cand_beats = [(k, jumps[k]) for k in events]
+    else:  # morceau sans coupure : tous les 1ers temps, l'attaque compte moins
+        cand_beats = [(int(np.argmin(np.abs(beats - d))), 0.3) for d in downbeats]
+
+    best, best_score, ranked = None, -1.0, []
+    for k, strength in cand_beats:
+        db = list(beats[k % 4::4])            # mesures calées sur le temps du drop
+        j = db.index(beats[k])
+        if j + n_post >= len(db):
             continue
         d = db[j]
-        start = db[j - n_pre]
-        cum = np.concatenate([[0], np.cumsum(bars)])
-        st = [db[j - n_pre + c] for c in cum]  # début de chaque étape + drop
-        post = _mean(env["mix"], d, d + 8)
-        pre = _mean(env["mix"], d - 8, d)
-        contrast = np.clip((post - pre) / (post + 1e-9), 0, 1)
-        loud = post / p90["mix"]
-        voc = _presence(env["vocals"], st[0], st[2], 0.3 * p90["vocals"])
-        voc_all = _presence(env["vocals"], start, d, 0.3 * p90["vocals"])
-        drums_pre = _presence(env["drums"], st[4], d, 0.3 * p90["drums"])
-        drums_kick = np.clip((_mean(env["drums"], d, d + 4) - _mean(env["drums"], d - 4, d))
-                             / (_mean(env["drums"], d, d + 4) + 1e-9), 0, 1)
-        score = (loud * (1 + 1.5 * contrast + 0.7 * drums_kick)
-                 * (0.15 + voc) * (0.6 + 0.4 * voc_all) * (0.7 + 0.3 * drums_pre)
-                 * (1 - 0.2 * d / duration))
+        post = _mean(env["mix"], d, d + 10)
+        loud = post / peak                      # 1 = la partie la plus intense du morceau
+        voc_post = pres("vocals", d, d + 10)
+        drop_score = strength * loud ** 2 * (0.6 + 0.4 * voc_post) * (1 - 0.15 * d / duration)
+        # meilleure répartition des étapes : chaque étape doit apporter un son audible
+        local_best = None
+        for combo, shape in allocs:
+            n = int(combo.sum())
+            if j - n < 0:
+                continue
+            cum = np.concatenate([[0], np.cumsum(combo)])
+            st = [db[j - n + c] for c in cum]
+            v = [pres(stage_stem[i], st[i], st[i + 1]) for i in range(5)]
+            # 0/5 et 1/5 : on n'entend QUE la voix → elle doit être là quasiment tout le temps
+            sc = (0.05 + min(v[0], v[1])) ** 1.5 * float(np.prod([0.3 + 0.7 * x for x in v[2:]])) * shape
+            if local_best is None or sc > local_best[0]:
+                local_best = (sc, st, v)
+        if local_best is None:
+            continue
+        score = drop_score * local_best[0] ** 0.5
+        ranked.append((score, d, local_best[1][0], local_best[2], strength))
         if score > best_score:
-            best, best_score = (j, st), score
+            best, best_score = (j, local_best[1], db), score
+    if _grid is None and ranked:
+        for sc, d, s0, v, stg in sorted(ranked, reverse=True)[:4]:
+            print(f"    candidat drop {d:6.2f}s (attaque {stg:.2f}, début {s0:6.2f}s) score {sc:.3f} · "
+                  + " ".join(f"{n}:{x:.0%}" for n, x in zip(("voix", "voix", "mélo", "basse", "batt"), v)))
     if best is None:
         raise RuntimeError("morceau trop court pour la durée demandée")
-
-    j, st = best
-
-    # ─── recalage : le drop doit tomber sur l'entrée réelle basse + batterie.
-    # On teste les temps voisins (±2) ; si un autre temps marque mieux l'attaque,
-    # on décale la phase des mesures et on recalcule tout autour de ce temps.
-    if _grid is None:
-        lowenv = env["bass"] / p90["bass"] + env["drums"] / p90["drums"]
-        d = st[-1]
-        bi = int(np.argmin(np.abs(beats - d)))
-
-        def jump(b):
-            return _mean(lowenv, b, b + 0.5) - _mean(lowenv, b - 0.5, b - 0.02)
-
-        cand = [k for k in range(bi - 2, bi + 3) if 0 <= k < len(beats)]
-        kbest = max(cand, key=lambda k: jump(beats[k]))
-        if kbest != bi and jump(beats[kbest]) > 1.15 * jump(beats[bi]) + 0.05:
-            new_db = beats[kbest % 4::4]
-            print(f"  · drop recalé {d:.2f}s → {beats[kbest]:.2f}s (entrée basse/batterie)")
-            sub = dict(cfg, drop_time=float(beats[kbest]))
-            return choose_passage(sub, duration, sr, mix, stems, _grid=(tempo, beats, new_db))
+    j, st, db = best
     start, drop = st[0], st[-1]
     end = db[j + n_post]
     rel = lambda t: float(t - start)  # noqa: E731
@@ -150,6 +182,6 @@ def choose_passage(cfg: dict, duration: float, sr: int, mix: np.ndarray,
         tempo=tempo, bar=bar, start=float(start), drop=float(drop), end=float(end),
         transitions=[rel(t) for t in st[1:]],
         beats=[rel(b) for b in beats if start - 0.01 <= b <= end + 2],
-        downbeats=[rel(b) for b in downbeats if start - 0.01 <= b <= end + 2],
+        downbeats=[rel(b) for b in db if start - 0.01 <= b <= end + 2],
         score=float(best_score),
     )

@@ -55,7 +55,7 @@ Tous les réglages (couleur, textes, appel à l'action, durées, coupure du filt
 | Décodage | FFmpeg | n'importe quel format → WAV 44,1 kHz stéréo |
 | Séparation | **Demucs htdemucs** (GPU CUDA si dispo) | voix / mélodie (`other`) / basse / batterie, sur tout le morceau, mis en cache dans `work/` |
 | Analyse | librosa | BPM, temps, 1ers temps de mesure (phase déterminée par l'énergie grave) |
-| Choix du passage | `pipeline/analysis.py` | cherche le drop le plus « explosif » (contraste d'énergie, entrée de la batterie) **précédé de voix** dans les premières étapes ; découpe la montée en mesures entières (≈21 s) + ≈11 s de son complet |
+| Choix du passage | `pipeline/analysis.py` | détecte les **drops** (retour brutal basse + batterie après une coupure), calés sur le temps exact ; pour chacun, cherche la répartition des étapes (en mesures entières) où **chaque étape apporte un son audible** : voix présente en permanence aux étapes 0/5 et 1/5 (jamais d'intro vide), mélodie au 2/5, basse au 3/5, batterie au 4/5 ; garde le drop le plus fort suivi de la partie la plus intense. `--drop` pour forcer |
 | Mixage | numpy/scipy | gains par piste avec fondus de 40 ms pile sur les transitions, voix étouffée = passe-bas 4ᵉ ordre, normalisation −13 LUFS + limiteur doux |
 | Données réactives | librosa | par image : niveau, graves/médiums/aigus, spectre 64 bandes, énergie et attaques de chaque piste |
 | Physique | `pipeline/physics.py` | voir ci-dessous |
