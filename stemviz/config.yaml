@@ -7,6 +7,10 @@
 # Couleur des effets (anneaux actifs, étiquettes, particules, visualiseur)
 accent_color: "#E9B8AE"
 
+# Couleur de la balle et de ses éclaboussures de peinture.
+# auto = couleur la plus vive de la pochette, sinon cyan électrique (#4DF3FF)
+ball_color: auto
+
 # Durée cible de la vidéo (secondes). La durée réelle est calée sur les mesures.
 target_duration: 32
 # Durée approximative de la partie « progression » (0/5 → 4/5) avant le drop

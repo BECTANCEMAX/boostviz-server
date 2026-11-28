@@ -23,6 +23,8 @@ export type VizData = {
   song?: {artist: string; title: string} | null;
   cover?: string | null;
   coverShape?: 'square' | 'circle';
+  palette?: string[] | null;
+  ballColor?: string;
   cta: {text: string; sub: string};
   layout: {
     cx: number;

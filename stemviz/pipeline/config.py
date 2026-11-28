@@ -21,6 +21,7 @@ DEFAULTS = {
     "show_cover": True,
     "cover": None,
     "cover_shape": "square",
+    "ball_color": "auto",
     "song_name": None,
     "beat_effects": 1.0,
     "demucs_model": "htdemucs",

@@ -26,7 +26,7 @@ import soundfile as sf
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from pipeline import analysis, features, mixing, physics, separation, songinfo, cover  # noqa: E402
+from pipeline import analysis, features, mixing, physics, separation, songinfo, cover, palette  # noqa: E402
 from pipeline.config import load_config  # noqa: E402
 
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".webm", ".mp4"}
@@ -196,6 +196,13 @@ def process(src: Path, cfg: dict, args) -> Path:
             cover_name = "cover.png"
         print(f"  · pochette : {origin}")
     data["cover"] = cover_name
+    pal = palette.cover_palette(pub / "cover.png") if cover_name else None
+    data["palette"] = pal["colors"] if pal else None
+    ball = cfg["ball_color"]
+    if ball == "auto":
+        ball = (pal or {}).get("vivid") or "#4DF3FF"
+    data["ballColor"] = ball
+    print(f"  · couleurs : balle {ball} · visualiseur {data['palette'] or 'couleur des effets'}")
     data["coverShape"] = cfg["cover_shape"]
     (REMOTION / "public" / "jobs" / "latest.json").write_text(json.dumps({"job": job}), encoding="utf-8")
     with open(pub / "data.json", "w", encoding="utf-8") as f:

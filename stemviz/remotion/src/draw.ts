@@ -106,9 +106,10 @@ export const drawFrame = (ctx: CanvasRenderingContext2D, d: VizData, frame: numb
 
   drawShockwaves(ctx, d, frame, stage, accent, accentLight, rh);
   if (t < drop + 0.05) drawRings(ctx, d, t, frame, accent, accentLight, stage, level, low, rh);
+  drawSplats(ctx, d, t);
   drawParticles(ctx, d, t, accent, accentLight);
   if (t >= drop - 0.001) drawVisualizer(ctx, d, t, frame, accent, low, high, rh);
-  drawBall(ctx, d, t, frame, accentLight);
+  drawBall(ctx, d, t, frame);
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 };
@@ -143,10 +144,12 @@ const drawRings = (
     const a1 = g + TAU - gapHalf;
 
     const idle = COLORS.ringIdle;
-    const col = mix(idle, mix(accentLight, COLORS.white, 0.35), a);
-    const idleAlpha = 0.42 + 0.08 * breathe + 0.1 * level;
+    // plus on avance, plus les anneaux restants brillent (du plus petit au plus grand)
+    const lift = Math.min(1, litLevel(d, t) / 4);
+    const col = mix(mix(idle, COLORS.white, 0.35 * lift), mix(accentLight, COLORS.white, 0.35 + 0.3 * lift), a);
+    const idleAlpha = Math.min(0.9, 0.42 + 0.08 * breathe + 0.1 * level + 0.3 * lift);
     const alpha = Math.min(1, idleAlpha + 0.14 * rh.down * (1 - a) + (1 - idleAlpha) * a);
-    const width = 3 + a * (2.2 + 2.6 * low + 1.2 * level + 2.2 * rh.beat + 3 * rh.kick + 2 * rh.build);
+    const width = 3 + 0.6 * lift + a * (2.2 + 0.6 * lift + 2.6 * low + 1.2 * level + 2.2 * rh.beat + 3 * rh.kick + 2 * rh.build);
 
     // impacts récents de la balle sur cet anneau → déformation élastique
     const impacts: Impact[] = [];
@@ -162,10 +165,10 @@ const drawRings = (
 
     if (a > 0.01) {
       // halo (2 passes larges et transparentes — moins cher qu'un shadowBlur)
-      ctx.strokeStyle = rgba(accent, (0.08 + 0.12 * level + 0.1 * rh.beat + 0.22 * rh.build) * a);
+      ctx.strokeStyle = rgba(accent, (0.08 + 0.12 * level + 0.1 * rh.beat + 0.22 * rh.build) * a * (1 + 1.2 * lift));
       ctx.lineWidth = width + 16 + 10 * low;
       ctx.stroke(path);
-      ctx.strokeStyle = rgba(accentLight, (0.12 + 0.12 * level) * a);
+      ctx.strokeStyle = rgba(accentLight, (0.12 + 0.12 * level) * a * (1 + 1.0 * lift));
       ctx.lineWidth = width + 6;
       ctx.stroke(path);
     }
@@ -271,37 +274,42 @@ const drawParticles = (ctx: CanvasRenderingContext2D, d: VizData, t: number, acc
     let size = p[6];
     if (kind === 0) {
       alpha = Math.pow(1 - u, 1.4);
-      col = mix(COLORS.white, accentLight, clamp01(tau * 2.5));
+      col = i % 3 === 0 ? ballRgb(d) : mix(COLORS.white, accentLight, clamp01(tau * 2.5));
       size *= 1 + 0.6 * Math.exp(-tau * 8);
     } else {
       // étincelles : apparition rapide, scintillement
       alpha = Math.min(1, tau * 14) * Math.pow(1 - u, 1.2) * (0.7 + 0.3 * Math.sin(tau * 40 + i));
-      col = kind === 2 ? accent : accentLight;
+      col = kind === 2 ? vizPalette(d, accent)[i % 3] : accentLight;
     }
     ctx.fillStyle = rgba(col, alpha);
     ctx.fillRect(x - size / 2, y - size / 2, size, size);
   }
 };
 
-const drawBall = (ctx: CanvasRenderingContext2D, d: VizData, t: number, frame: number, accentLight: RGB) => {
-  const {ball, ballSub, layout: L} = d;
+const drawBall = (ctx: CanvasRenderingContext2D, d: VizData, t: number, frame: number) => {
+  const {ball, ballSub, layout: L, timeline: TL} = d;
   const n = ball.length / 2;
   const idx = Math.min(n - 1, frame * ballSub);
-  const drop = d.timeline.transitions[4];
+  const drop = TL.transitions[4];
   // la balle s'efface en quittant l'écran après le dernier anneau
-  const fade = 1 - prog(t, drop + 0.15, 0.5, EASE.inOut);
+  const fade = 1 - prog(t, drop + 0.25, 0.55, EASE.inOut);
   if (fade <= 0) return;
+  const col = ballRgb(d);
+  const lit = litLevel(d, t); // 0 → 5 : s'illumine à chaque anneau franchi
+  let burst = 0;
+  for (const T of TL.transitions) if (t >= T) burst = Math.max(burst, Math.exp(-(t - T) / 0.3));
 
-  const trailN = Math.round(TIMING.trail * d.fps * ballSub);
-  // traînée effilée
+  const prevOp = ctx.globalCompositeOperation;
+  ctx.globalCompositeOperation = 'lighter';
+  const trailN = Math.round(TIMING.trail * (1 + 0.18 * lit) * d.fps * ballSub);
   ctx.lineCap = 'round';
   for (let j = 1; j < trailN; j++) {
     const a = idx - j + 1;
     const b = idx - j;
     if (b < 0) break;
     const u = j / trailN;
-    ctx.strokeStyle = rgba(mix(COLORS.white, accentLight, u), Math.pow(1 - u, 1.6) * 0.75 * fade);
-    ctx.lineWidth = L.ballRadius * 1.7 * (1 - u) + 0.6;
+    ctx.strokeStyle = rgba(mix(COLORS.white, col, Math.min(1, 0.25 + u * 1.2)), Math.pow(1 - u, 1.5) * (0.7 + 0.05 * lit) * fade);
+    ctx.lineWidth = L.ballRadius * (1.8 + 0.15 * lit) * (1 - u) + 0.6;
     ctx.beginPath();
     ctx.moveTo(ball[a * 2], ball[a * 2 + 1]);
     ctx.lineTo(ball[b * 2], ball[b * 2 + 1]);
@@ -309,14 +317,24 @@ const drawBall = (ctx: CanvasRenderingContext2D, d: VizData, t: number, frame: n
   }
   const x = ball[idx * 2];
   const y = ball[idx * 2 + 1];
-  const glow = getGlow();
-  const gs = 110;
-  ctx.globalAlpha = 0.8 * fade;
-  ctx.drawImage(glow, x - gs / 2, y - gs / 2, gs, gs);
+  // halo coloré (grandit à chaque anneau franchi + éclair à chaque évasion)
+  const outer = 120 * (1 + 0.32 * lit) * (1 + 0.8 * burst);
+  ctx.globalAlpha = Math.min(1, (0.55 + 0.08 * lit + 0.4 * burst) * fade);
+  ctx.drawImage(getGlowColored(col), x - outer / 2, y - outer / 2, outer, outer);
+  const inner = 46 * (1 + 0.12 * lit);
+  ctx.globalAlpha = Math.min(1, (0.7 + 0.06 * lit) * fade);
+  ctx.drawImage(getGlow(), x - inner / 2, y - inner / 2, inner, inner);
   ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = prevOp;
+  // cœur : liseré coloré + centre blanc éclatant
+  const r = L.ballRadius * (0.9 + 0.05 * lit);
+  ctx.fillStyle = rgba(mix(col, COLORS.white, 0.2), fade);
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, TAU);
+  ctx.fill();
   ctx.fillStyle = rgba(COLORS.white, fade);
   ctx.beginPath();
-  ctx.arc(x, y, L.ballRadius * 0.8, 0, TAU);
+  ctx.arc(x, y, r * 0.62, 0, TAU);
   ctx.fill();
 };
 
@@ -344,7 +362,8 @@ const drawVisualizer = (
   ctx.beginPath();
   ctx.arc(0, 0, inner - 8, 0, TAU);
   ctx.fill();
-  ctx.strokeStyle = rgba(accent, 0.22 * intro);
+  const pal = vizPalette(d, accent);
+  ctx.strokeStyle = rgba(pal[0], 0.35 * intro);
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(0, 0, (inner - 8) * (0.6 + 0.4 * intro), 0, TAU);
@@ -364,8 +383,8 @@ const drawVisualizer = (
     const jitter = 0.82 + 0.18 * Math.sin(j * 12.9898 + frame * 0.21) * Math.sin(j * 4.1);
     const len = (10 + 430 * Math.pow(v, 1.35) * jitter) * local * (1 + 0.2 * rh.kick);
     const ang = -Math.PI / 2 + ((j + 0.5) / HALF) * Math.PI;
-    const alpha = (0.3 + 0.6 * v) * (0.5 + 0.5 * local);
-    ctx.strokeStyle = rgba(mix(accent, COLORS.white, 0.15 * high), alpha);
+    const alpha = (0.42 + 0.58 * v) * (0.5 + 0.5 * local);
+    ctx.strokeStyle = rgba(mix(paletteAt(pal, j / (HALF - 1)), COLORS.white, 0.12 * high + 0.2 * v), alpha);
     for (const side of [1, -1]) {
       const c = Math.cos(ang) * side;
       const s = Math.sin(ang);
@@ -399,7 +418,7 @@ const drawShockwaves = (
     const R0 = st < 5 ? d.layout.radii[st] : 168;
     const p = EASE.out((frame - f0) / DUR);
     const strong = st >= 5 ? 1 : 0.55 + 0.1 * st;
-    ctx.strokeStyle = rgba(st >= 5 ? accent : accentLight, 0.5 * strong * Math.pow(1 - p, 2) * Math.min(1, rh.fx));
+    ctx.strokeStyle = rgba(st >= 5 ? vizPalette(d, accent)[0] : accentLight, 0.5 * strong * Math.pow(1 - p, 2) * Math.min(1, rh.fx));
     ctx.lineWidth = 3.5 * (1 - p) + 0.8;
     ctx.beginPath();
     ctx.arc(0, 0, R0 + (st >= 5 ? 520 : 200) * p, 0, TAU);
@@ -446,4 +465,133 @@ const ringPath = (R: number, a0: number, a1: number, impacts: Impact[]) => {
     else p.lineTo(x, y);
   }
   return p;
+};
+
+// ── Couleurs : balle, palette de la pochette, niveau d'illumination
+const rgbCache = new WeakMap<VizData, {ball: RGB; pal: RGB[] | null}>();
+const colorsOf = (d: VizData) => {
+  let c = rgbCache.get(d);
+  if (!c) {
+    c = {ball: hexToRgb(d.ballColor ?? '#4DF3FF'), pal: d.palette ? d.palette.map(hexToRgb) : null};
+    rgbCache.set(d, c);
+  }
+  return c;
+};
+const ballRgb = (d: VizData) => colorsOf(d).ball;
+const vizPalette = (d: VizData, accent: RGB): RGB[] =>
+  colorsOf(d).pal ?? [mix(accent, COLORS.white, 0.4), COLORS.white, accent];
+// dégradé symétrique haut → bas à travers les couleurs de la palette
+const paletteAt = (pal: RGB[], u: number): RGB => {
+  const x = clamp01(u) * (pal.length - 1);
+  const i = Math.min(pal.length - 2, Math.floor(x));
+  return mix(pal[i], pal[i + 1], x - i);
+};
+// nombre d'anneaux franchis, lissé (0 → 5)
+const litLevel = (d: VizData, t: number) =>
+  d.timeline.transitions.reduce((acc, T) => acc + prog(t, T, 0.45, EASE.out), 0);
+
+const glowCache = new Map<string, HTMLCanvasElement>();
+const getGlowColored = (c: RGB) => {
+  const key = c.join(',');
+  const hit = glowCache.get(key);
+  if (hit) return hit;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const g = cv.getContext('2d')!;
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, rgba(mix(c, COLORS.white, 0.5), 0.95));
+  grd.addColorStop(0.2, rgba(c, 0.55));
+  grd.addColorStop(0.5, rgba(c, 0.14));
+  grd.addColorStop(1, rgba(c, 0));
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  glowCache.set(key, cv);
+  return cv;
+};
+
+// ── Éclaboussures de peinture à chaque impact de la balle
+const mulberry32 = (a: number) => () => {
+  a |= 0;
+  a = (a + 0x6d2b79f5) | 0;
+  let r = Math.imul(a ^ (a >>> 15), 1 | a);
+  r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+  return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+};
+const DROP_LIFE = 1.5;
+
+const drawSplats = (ctx: CanvasRenderingContext2D, d: VizData, t: number) => {
+  const col = ballRgb(d);
+  const paint = mix(col, COLORS.white, 0.12);
+  const glow = getGlowColored(col);
+  d.rings.forEach((ring, i) => {
+    if (!ring.angles || t >= ring.escape + 0.3) return;
+    const escFade = 1 - prog(t, ring.escape, 0.22, EASE.out);
+    for (let k = 0; k < ring.bounces.length; k++) {
+      const tb = ring.bounces[k];
+      const tau = t - tb;
+      if (tau < 0) break;
+      const rnd = mulberry32((i + 1) * 7919 + k * 104729);
+      // apparition « splash » avec léger rebond, puis la peinture sèche (s'atténue)
+      const pop = clamp01(1 - Math.exp(-tau * 26) * Math.cos(tau * 34));
+      const dry = 0.6 + 0.4 * Math.exp(-tau / 2.2);
+      const alpha = escFade * dry;
+      if (alpha <= 0.01) continue;
+      const base = ring.angles[k] + ring.omega * tau; // collée à l'anneau qui tourne
+      const R = ring.radius;
+      // traînée de peinture le long de l'anneau
+      const dir = rnd() < 0.5 ? -1 : 1;
+      const smear = (0.07 + rnd() * 0.12) * pop;
+      ctx.strokeStyle = rgba(paint, 0.85 * alpha);
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 7 + rnd() * 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, R + 1, Math.min(base, base + dir * smear), Math.max(base, base + dir * smear));
+      ctx.stroke();
+      // taches (une principale + satellites)
+      const blobs = 7 + Math.floor(rnd() * 5);
+      for (let b = 0; b < blobs; b++) {
+        const main = b === 0;
+        const da = main ? 0 : (rnd() - 0.5) * 0.3;
+        const dr = main ? 0 : (rnd() - 0.65) * 30;
+        const rad = (main ? 10 + rnd() * 4 : 2.4 + rnd() * 5.5) * pop;
+        const a = base + da;
+        const x = Math.cos(a) * (R + dr);
+        const y = Math.sin(a) * (R + dr);
+        if (main) {
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.7 * alpha;
+          const gs = 80 + 90 * Math.exp(-tau * 6);
+          ctx.drawImage(glow, x - gs / 2, y - gs / 2, gs, gs);
+          ctx.globalAlpha = 1;
+          ctx.globalCompositeOperation = 'source-over';
+        }
+        ctx.fillStyle = rgba(paint, alpha);
+        ctx.beginPath();
+        ctx.arc(x, y, rad, 0, TAU);
+        ctx.fill();
+      }
+      // gouttelettes projetées vers l'intérieur (monde, ne tournent pas)
+      if (tau < DROP_LIFE) {
+        const nx = Math.cos(ring.angles[k]);
+        const ny = Math.sin(ring.angles[k]);
+        const drops = 12 + Math.floor(rnd() * 8);
+        const fadeD = Math.pow(1 - tau / DROP_LIFE, 1.3) * escFade;
+        for (let q = 0; q < drops; q++) {
+          const spread = (rnd() - 0.5) * 2.0;
+          const c = Math.cos(spread);
+          const sn = Math.sin(spread);
+          const vx = (-nx * c + ny * sn) * (110 + rnd() * 300);
+          const vy = (-ny * c - nx * sn) * (110 + rnd() * 300);
+          const kk = (1 - Math.exp(-6 * tau)) / 6;
+          const x = nx * (R - 4) + vx * kk;
+          const y = ny * (R - 4) + vy * kk;
+          const rad = 1.8 + rnd() * 3.4;
+          ctx.fillStyle = rgba(mix(paint, COLORS.white, 0.25 * Math.exp(-tau * 5)), fadeD);
+          ctx.beginPath();
+          ctx.arc(x, y, rad, 0, TAU);
+          ctx.fill();
+        }
+      }
+    }
+  });
 };

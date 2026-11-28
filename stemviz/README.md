@@ -105,6 +105,18 @@ la grosse caisse) à la place du nom du morceau. Recherche automatique, dans cet
 carrée. `cover_shape: square` (pochette entière, coins arrondis, par défaut) ou `circle`.
 Sans pochette trouvée, le nom du morceau s'affiche à la place.
 
+### Balle, peinture et couleurs
+
+* **Balle** vive (`ball_color: auto` = couleur la plus vive de la pochette, sinon cyan électrique
+  `#4DF3FF`) : cœur blanc, halo coloré qui **grandit et s'intensifie à chaque anneau franchi**,
+  éclair à chaque évasion, traînée plus longue au fil des étapes.
+* **Peinture** : à chaque impact, la balle laisse une tache de sa couleur collée à l'anneau
+  (qui tourne avec lui et sèche doucement), une traînée, et projette des gouttelettes vers
+  l'intérieur. Les taches disparaissent quand l'anneau éclate.
+* **Anneaux** : plus on avance, plus les anneaux restants sont lumineux.
+* **Visualiseur du son complet** : coloré avec la palette extraite de la pochette (dégradé
+  haut → bas) ; une pochette noir & blanc donne des barres blanches.
+
 ### Anneaux élastiques
 
 À chaque impact, l'anneau se bombe sous la balle puis rebondit (oscillation amortie), deux
