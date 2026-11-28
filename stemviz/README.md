@@ -1,4 +1,29 @@
-# StemViz — générateur automatique de vidéos « décomposition de son » pour TikTok
+# StemViz — générateur automatique de vidéos musicales TikTok (2 templates)
+
+| Template | Commande | Principe |
+|---|---|---|
+| **1 · stems** (défaut, figé : tag git `template1-stems`) | `python generate.py` | décomposition 0/5 → 5/5, anneaux, balle, peinture, pochette au son complet |
+| **2 · breaker** | `python generate.py --template breaker` | la balle s'échappe en spirale sur la musique et casse des centaines d'anneaux, compteur → 0, pochette à la fin |
+
+Les deux partagent l'analyse (Demucs, BPM, drop), le ciel étoilé + quart de lune et la pochette.
+Les vidéos du template 2 sortent en `output/<morceau>-breaker.mp4`.
+
+## Template 2 « Ring Breaker »
+
+* ~100 anneaux fins visibles en dégradé (doré → rose → lavande → bleu, `breaker.ring_colors`),
+  halo chaud au centre, compteur dans le disque central (`breaker.counter_start`, 2000 par défaut).
+* **Calme** : la balle rebondit dans le disque (vitesse = énergie du son), le compteur est figé.
+* **Cassage** (calé sur un 1ᵉʳ temps de mesure) : la balle sort pile au bon moment, part en spirale ;
+  son avancée suit les coups de batterie, elle laisse un **gros coup de pinceau noir** qui gomme
+  les anneaux, le compteur descend anneau par anneau. Puis les anneaux restants **se resserrent**
+  vers le centre et la balle revient au bord du disque.
+* Rythme des cassages selon l'énergie basse + batterie de chaque mesure : partie forte → 6 temps
+  de cassage / 2 de calme, moyenne → 4 / 4, calme → la balle rebondit ; **le drop** déclenche un
+  cassage plus long et plus large ; le **cassage final** vide l'écran → **0** → la pochette apparaît.
+* Passage : ~13 s avant le drop + ~32 s après (`breaker.duration`, `breaker.pre_drop`).
+* Ciel avec ~2,4× plus d'étoiles que le template 1.
+
+# Template 1 — décomposition de son
 
 Dépose une musique dans `input/`, lance **une commande**, récupère un MP4 vertical
 1080×1920 @ 60 fps dans `output/` :

@@ -42,6 +42,19 @@ def check(sim, transitions, fps, gap_half):
         assert np.all(np.hypot(seg[:, 0], seg[:, 1]) <= Rc + 1.5), f"anneau {i}: balle sortie trop tôt"
 
 
+def check_breaker(d):
+    """Template 2 : compteur décroissant jusqu'à 0, balle au bord du disque au début de chaque cassage."""
+    c = d["counter"]
+    assert all(a >= b for a, b in zip(c, c[1:])), "le compteur remonte"
+    assert c[0] == max(c) and c[-1] == 0, "le compteur doit partir du max et finir à 0"
+    ball = np.array(d["ball"]).reshape(-1, 2)
+    L = d["layout"]
+    Rc = L["innerRadius"] - L["ballRadius"] - 4
+    for b in d["breaks"]:
+        q = ball[int(round(b["t0"] * d["fps"] * d["sub"]))]
+        assert abs(np.hypot(*q) - Rc) < 10, f"cassage à {b['t0']:.2f}s : balle pas au bord ({np.hypot(*q):.1f})"
+
+
 def test_synthetic():
     fps, n = 60, 60 * 34
     rng = np.random.default_rng(0)
@@ -56,6 +69,9 @@ def test_synthetic():
 def test_generated_jobs():
     for data_path in (ROOT / "remotion" / "public" / "jobs").glob("*/data.json"):
         d = json.loads(data_path.read_text(encoding="utf-8"))
+        if d.get("template") == "breaker":
+            check_breaker(d)
+            continue
         check({"ball": d["ball"], "sub": d["ballSub"], "rings": d["rings"]},
               d["timeline"]["transitions"], d["fps"], d["layout"]["gapHalf"])
 
