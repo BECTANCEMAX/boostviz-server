@@ -26,7 +26,7 @@ import soundfile as sf
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from pipeline import analysis, features, mixing, physics, separation, songinfo, cover, palette  # noqa: E402
+from pipeline import analysis, features, mixing, physics, separation, songinfo, cover, palette, breaker  # noqa: E402
 from pipeline.config import load_config  # noqa: E402
 
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".webm", ".mp4"}
@@ -77,7 +77,7 @@ def npx() -> str:
     return exe
 
 
-def render(job: str, out_mp4: Path, cfg: dict, n_frames: int):
+def render(job: str, out_mp4: Path, cfg: dict, n_frames: int, comp: str = "StemViz"):
     if not (REMOTION / "node_modules").exists():
         step("Installation des dépendances Remotion (première fois)")
         subprocess.run([npx().replace("npx", "npm"), "install"], cwd=REMOTION, check=True)
@@ -92,7 +92,7 @@ def render(job: str, out_mp4: Path, cfg: dict, n_frames: int):
     props = REMOTION / "public" / "jobs" / job / "props.json"
     props.write_text(json.dumps({"job": job}), encoding="utf-8")
     tmp = out_mp4.with_suffix(".prores.mov") if enc == "nvenc" else out_mp4
-    cmd = [npx(), "remotion", "render", "src/index.ts", "StemViz", str(tmp),
+    cmd = [npx(), "remotion", "render", "src/index.ts", comp, str(tmp),
            f"--props={props}", "--overwrite", "--log=info"]
     if enc == "nvenc":
         cmd += ["--codec=prores", "--prores-profile=hq"]
@@ -119,7 +119,8 @@ def render(job: str, out_mp4: Path, cfg: dict, n_frames: int):
 
 
 def process(src: Path, cfg: dict, args) -> Path:
-    job = slugify(src.stem)
+    breaker_mode = cfg.get("template") == "breaker"
+    job = slugify(src.stem) + ("-breaker" if breaker_mode else "")
     work = ROOT / "work" / job
     work.mkdir(parents=True, exist_ok=True)
     pub = REMOTION / "public" / "jobs" / job
@@ -143,7 +144,12 @@ def process(src: Path, cfg: dict, args) -> Path:
     step("Séparation des instruments (Demucs)")
     repo = Path(os.environ["STEMVIZ_DEMUCS_REPO"]) if os.environ.get("STEMVIZ_DEMUCS_REPO") else \
         (ROOT / "models" if (ROOT / "models").exists() else None)
-    stems = separation.separate(full, sr, work / "stems", cfg["demucs_model"], cfg["device"], repo)
+    # pistes séparées partagées entre les deux templates
+    stems = separation.separate(full, sr, ROOT / "work" / slugify(src.stem) / "stems",
+                                cfg["demucs_model"], cfg["device"], repo)
+
+    if breaker_mode:
+        return process_breaker(src, cfg, args, job, work, pub, out_mp4, full, sr, duration, stems, fps, t_all)
 
     step("Analyse : BPM, temps forts, choix du passage")
     tl = analysis.choose_passage(cfg, duration, sr, full, stems)
@@ -220,11 +226,80 @@ def process(src: Path, cfg: dict, args) -> Path:
     return out_mp4
 
 
+# Mise en page du template 2 (coordonnées 1080×1920)
+BREAKER_LAYOUT = {
+    "cx": 540, "cy": 900, "innerRadius": 150, "gap": 11.0, "ringWidth": 1.9,
+    "maxRadius": 1180, "ballRadius": 12.0, "ballSpeed": 700.0,
+}
+
+
+def process_breaker(src, cfg, args, job, work, pub, out_mp4, full, sr, duration, stems, fps, t_all):
+    """Template 2 « Ring Breaker »."""
+    b = cfg["breaker"]
+    step("Analyse : BPM, temps forts, choix du passage (template 2)")
+    sub = dict(cfg, pre_drop_duration=b["pre_drop"], post_drop_min=b["duration"] - b["pre_drop"],
+               target_duration=b["duration"])
+    tl = analysis.choose_passage(sub, duration, sr, full, stems)
+    print(f"  ✓ {tl.tempo:.1f} BPM · passage {tl.start:.2f}s → {tl.end:.2f}s · drop à {tl.drop:.2f}s")
+
+    step("Audio : morceau original sur le passage")
+    out_audio = mixing.build_full(full, sr, tl)
+    sf.write(pub / "audio.wav", out_audio.T, sr, subtype="PCM_16")
+    n_frames = int(round(out_audio.shape[1] / sr * fps))
+    a = int(round(tl.start * sr))
+    seg = {k: mixing._pad(v[:, a:a + out_audio.shape[1]], out_audio.shape[1]) for k, v in stems.items()}
+
+    step("Extraction des données audio-réactives")
+    feats = features.extract(out_audio, seg, sr, fps, n_frames, tl)
+    level = feats.pop("_level")
+
+    step("Calendrier des cassages + simulation")
+    fade_out = tl.end - tl.start
+    brk = breaker.schedule(tl, feats["stems"], fps, n_frames, fade_out)
+    sim = breaker.simulate(brk, BREAKER_LAYOUT, level, np.asarray(feats["stems"]["drums"]) / 100, fps,
+                           n_frames, int(b["counter_start"]), int(cfg["seed"]))
+    print(f"  ✓ {len(brk)} cassages · {sim['totalRings']} anneaux détruits · compteur {b['counter_start']} → 0")
+
+    data = {
+        "version": 1, "template": "breaker", "job": job, "title": src.stem,
+        "fps": fps, "width": cfg["width"], "height": cfg["height"], "durationInFrames": n_frames,
+        "accent": cfg["accent_color"], "beatFx": float(cfg["beat_effects"]),
+        "layout": BREAKER_LAYOUT, "ringColors": b["ring_colors"],
+        "ballColor": b["ball_color"],
+        "song": songinfo.song_info(src, cfg.get("song_name")) if cfg["show_song_name"] else None,
+        "timeline": {"tempo": tl.tempo, "bar": tl.bar, "start": tl.start, "drop": tl.drop,
+                     "transitions": tl.transitions,
+                     "transitionFrames": [int(round(t * fps)) for t in tl.transitions],
+                     "fadeOutFrame": int(round(fade_out * fps))},
+        "features": feats, **sim,
+    }
+    cover_name = None
+    if cfg["show_cover"]:
+        img, origin = cover.find_cover(src, cfg.get("cover"))
+        if img:
+            cover.export_cover(img, pub / "cover.png")
+            cover_name = "cover.png"
+        print(f"  · pochette : {origin}")
+    data["cover"] = cover_name
+    (REMOTION / "public" / "jobs" / "latest.json").write_text(json.dumps({"job": job}), encoding="utf-8")
+    with open(pub / "data.json", "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+    print(f"  ✓ data.json ({(pub / 'data.json').stat().st_size / 1e6:.1f} Mo)")
+    if args.no_render:
+        return out_mp4
+    step("Rendu vidéo Remotion (template 2) 1080×1920 @ %d fps" % fps)
+    render(job, out_mp4, cfg, n_frames, comp="RingBreaker")
+    print(f"\n✅ Terminé en {time.time() - t_all:.0f}s → {out_mp4}")
+    return out_mp4
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("files", nargs="*", type=Path, help="musiques à traiter (défaut : ./input)")
     ap.add_argument("--config", type=Path, default=ROOT / "config.yaml")
     ap.add_argument("--color", help="couleur des effets, ex. #7FD1FF")
+    ap.add_argument("--template", choices=["stems", "breaker"],
+                    help="stems = décomposition 0/5→5/5 (template 1) · breaker = casse-anneaux (template 2)")
     ap.add_argument("--drop", type=float, help="forcer l'instant du drop (s)")
     ap.add_argument("--duration", type=float, help="durée cible (s)")
     ap.add_argument("--seed", type=int)
@@ -243,6 +318,8 @@ def main():
         cfg["target_duration"] = args.duration
         cfg["pre_drop_duration"] = args.duration * 0.65
         cfg["post_drop_min"] = args.duration * 0.3
+    if args.template:
+        cfg["template"] = args.template
     if args.cover:
         cfg["cover"] = args.cover
     if args.name:

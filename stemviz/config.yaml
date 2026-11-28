@@ -4,6 +4,18 @@
 #  revient à utiliser la valeur par défaut (voir pipeline/config.py).
 # ─────────────────────────────────────────────────────────────
 
+# Type de vidéo : stems (template 1 : décomposition 0/5 → 5/5)
+#                 breaker (template 2 : la balle casse les anneaux, compteur → 0)
+template: stems
+
+# Réglages du template 2
+breaker:
+  duration: 45            # durée cible (s)
+  pre_drop: 13            # secondes avant le drop
+  counter_start: 2000     # valeur de départ du compteur (arrive à 0 à la fin)
+  ball_color: "#FFE15A"
+  ring_colors: ["#FFD58A", "#FF9FC2", "#B99BFF", "#7F9CFF", "#5B6FE0"]   # du centre vers l'extérieur
+
 # Couleur des effets (anneaux actifs, étiquettes, particules, visualiseur)
 accent_color: "#E9B8AE"
 

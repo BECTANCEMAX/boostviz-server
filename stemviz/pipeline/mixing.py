@@ -69,3 +69,15 @@ def _master(x: np.ndarray, sr: int) -> np.ndarray:
     over = np.abs(x) > thr
     x[over] = np.sign(x[over]) * (thr + (1 - thr) * np.tanh((np.abs(x[over]) - thr) / (1 - thr)))
     return x.astype(np.float32)
+
+
+def build_full(full: np.ndarray, sr: int, tl: Timeline) -> np.ndarray:
+    """Template 2 : le morceau original sur le passage choisi, fondus d'entrée / sortie."""
+    a = int(round(tl.start * sr))
+    n = int(round(((tl.end - tl.start) + TAIL) * sr))
+    out = _pad(full[:, a:a + n], n).copy()
+    fade_in = np.clip(np.arange(n) / (0.06 * sr), 0, 1)
+    tail_start = (tl.end - tl.start) * sr
+    fade_out = np.clip(1 - (np.arange(n) - tail_start) / (TAIL * sr), 0, 1) ** 2
+    out *= fade_in * fade_out
+    return _master(out, sr)

@@ -31,7 +31,7 @@ export const moonGeom = (W: number, H: number) => {
   return {cx: W / 2, cy: H + R - cap, R, top: H - cap};
 };
 
-const buildStars = (W: number, H: number, accent: RGB, seed: number) => {
+const buildStars = (W: number, H: number, accent: RGB, seed: number, density: number) => {
   const S = W / 1080;
   const cv = document.createElement('canvas');
   cv.width = W;
@@ -57,7 +57,8 @@ const buildStars = (W: number, H: number, accent: RGB, seed: number) => {
   }
   // poussière d'étoiles
   const twinkle: Star[] = [];
-  for (let i = 0; i < 1100; i++) {
+  const count = Math.round(1100 * density);
+  for (let i = 0; i < count; i++) {
     const x = rnd() * W;
     const y = rnd() * cv.height;
     const big = rnd();
@@ -177,10 +178,11 @@ export const drawSky = (
   seed: number,
   energy: number, // 0..1 : niveau/beat → scintillement et halo de lune
   flash: number,
+  density = 1, // multiplicateur du nombre d'étoiles (template 2 : plus d'étoiles)
 ) => {
-  const key = `${W}x${H}-${accent.join(',')}-${seed}`;
+  const key = `${W}x${H}-${accent.join(',')}-${seed}-${density}`;
   if (!cache || cache.key !== key) {
-    const {cv, twinkle} = buildStars(W, H, accent, seed);
+    const {cv, twinkle} = buildStars(W, H, accent, seed, density);
     const g = moonGeom(W, H);
     cache = {stars: cv, moon: buildMoon(W, H, seed), twinkle, key, moonY: g.cy, moonR: g.R};
   }

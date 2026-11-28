@@ -134,7 +134,16 @@ def choose_passage(cfg: dict, duration: float, sr: int, mix: np.ndarray,
         k = int(np.argmin(np.abs(beats - float(cfg["drop_time"]))))
         cand_beats = [(k, max(jumps[k], 0.3))]
     elif events:
-        cand_beats = [(k, jumps[k]) for k in events]
+        # affinage : l'attaque exacte (fenêtres courtes) parmi les temps voisins
+        def short_jump(b):
+            return _mean(lowenv, b, b + 0.6) - _mean(lowenv, b - 0.7, b - 0.05)
+
+        refined = {}
+        for k in events:
+            near = [q for q in range(k - 2, k + 3) if 0 <= q < len(beats)]
+            q = max(near, key=lambda q: short_jump(beats[q]))
+            refined[q] = max(refined.get(q, 0), jumps[k])
+        cand_beats = sorted(refined.items())
     else:  # morceau sans coupure : tous les 1ers temps, l'attaque compte moins
         cand_beats = [(int(np.argmin(np.abs(beats - d))), 0.3) for d in downbeats]
 
