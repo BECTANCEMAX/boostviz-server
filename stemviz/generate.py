@@ -321,6 +321,8 @@ def main():
     ap.add_argument("--drop", type=float, help="forcer l'instant du drop (s)")
     ap.add_argument("--duration", type=float, help="durée cible (s)")
     ap.add_argument("--seed", type=int)
+    ap.add_argument("--pre-drop", type=float, help="durée de la progression 0/5→4/5 (s)")
+    ap.add_argument("--post-drop", type=float, help="durée minimale du son complet (s)")
     ap.add_argument("--cover", help="image de pochette à afficher au son complet")
     ap.add_argument("--name", help='nom affiché au son complet, ex. "Jamso - Pilote"')
     ap.add_argument("--all", action="store_true", help="retraiter même si la vidéo existe")
@@ -342,6 +344,14 @@ def main():
         cfg["cover"] = args.cover
     if args.name:
         cfg["song_name"] = args.name
+    if args.pre_drop:
+        cfg["pre_drop_duration"] = args.pre_drop
+    if args.post_drop:
+        cfg["post_drop_min"] = args.post_drop
+    if args.duration and not (args.pre_drop or args.post_drop):
+        pass
+    elif args.duration:
+        cfg["target_duration"] = args.duration
     if args.seed is not None:
         cfg["seed"] = args.seed
 

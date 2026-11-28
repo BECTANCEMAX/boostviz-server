@@ -67,6 +67,7 @@ python generate.py --color "#7FD1FF"      # autre couleur d'effets
 python generate.py --drop 63.5            # forcer l'instant du drop (s dans le morceau)
 python generate.py --duration 35          # durée cible
 python generate.py --seed 3               # autre trajectoire de balle
+python generate.py --duration 62 --pre-drop 30 --post-drop 31   # vidéo de plus d'1 minute (monétisation)
 python generate.py --all                  # régénérer même si la vidéo existe
 python generate.py --no-render            # préparer les données sans rendre
 ```
