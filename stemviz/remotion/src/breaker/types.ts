@@ -12,9 +12,10 @@ export type BreakerData = {
     cy: number;
     innerRadius: number;
     spacing: number;
-    rings: number;
     ringWidth: number;
-    gapHalfPx: number;
+    maxRadius: number;
+    ballOffset: number;
+    advanceSpeed: number;
     ballRadius: number;
     ballSpeed: number;
   };
@@ -33,16 +34,19 @@ export type BreakerData = {
   };
   ball: number[];
   sub: number;
-  radii: number[];
-  ringBase: [number, number][]; // [phase, vitesse rad/s]
-  ringKeys: [number, number][][];
-  ringGaps: number[][]; // par anneau : positions des espaces (rad) // par anneau : [t, delta]
-  doors: [number, number, string][]; // [t, angle, 'out'|'in']
-  crossings: [number, number, number][]; // [t, anneau, angle]
+  P: number[]; // progression dans le tunnel (px) par image
+  nRings: number;
+  ringPhase: number[];
+  ringOmega: number[];
+  ringHalf: number[];
+  ringAmp: number[];
+  swing: number;
+  ringCross: number[];
+  doors: [number, number][];
   outside: [number, number][];
   counter: number[];
-  totalCross: number;
-  exits: {t_out: number; t_in: number | null; depth: number; final: boolean; drop: boolean}[];
+  totalRings: number;
+  exits: {t_out: number; t_in: number | null; final: boolean; drop: boolean}[];
   features: {
     level: number[];
     low: number[];

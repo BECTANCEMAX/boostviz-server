@@ -228,8 +228,9 @@ def process(src: Path, cfg: dict, args) -> Path:
 
 # Mise en page du template 2 (coordonnées 1080×1920)
 BREAKER_LAYOUT = {
-    "cx": 540, "cy": 900, "innerRadius": 150, "spacing": 15.0, "rings": 58, "ringWidth": 2.6,
-    "gapHalfPx": 34.0, "ballRadius": 11.0, "ballSpeed": 900.0,
+    "cx": 540, "cy": 900, "innerRadius": 150, "spacing": 12.0, "ringWidth": 2.2,
+    "maxRadius": 1150, "ballOffset": 30.0, "ballRadius": 11.0, "ballSpeed": 900.0,
+    "advanceSpeed": 430.0,
 }
 
 
@@ -252,10 +253,10 @@ def process_breaker(src, cfg, args, job, work, pub, out_mp4, full, sr, duration,
     # énergie par piste (sur le son plein) pour décider quand / jusqu'où la balle sort
     pre = features.extract(full_seg, seg, sr, fps, n_total, tl)
     fade_out = tl.end - tl.start
-    exits = breaker.schedule(tl, pre["stems"], fps, fade_out, BREAKER_LAYOUT["rings"])
+    exits = breaker.schedule(tl, pre["stems"], fps, fade_out)
     for x in exits:
         dur = "→ fin" if x["final"] else f"{x['t_in'] - x['t_out']:.1f}s"
-        print(f"  · sortie à {x['t_out']:6.2f}s ({dur}) profondeur {x['depth']} anneaux"
+        print(f"  · sortie à {x['t_out']:6.2f}s ({dur})"
               + (" · DROP" if x["drop"] else "") + (" · FINAL" if x["final"] else ""))
 
     step("Audio : étouffé dans le rond, plein dehors")
@@ -269,8 +270,11 @@ def process_breaker(src, cfg, args, job, work, pub, out_mp4, full, sr, duration,
     level = feats.pop("_level")
 
     step("Simulation : balle, espaces des anneaux, porte du rond")
-    sim = breaker.simulate(exits, BREAKER_LAYOUT, level, fps, n_frames, int(cfg["seed"]))
-    print(f"  ✓ {sim['totalCross']} passages dans les espaces · compteur {sim['totalCross']} → 0")
+    st_ = feats["stems"]
+    energy = np.clip(0.45 * np.asarray(st_["drums"]) / 100 + 0.35 * np.asarray(st_["bass"]) / 100
+                     + 0.2 * np.asarray(st_["other"]) / 100, 0, 1.4)
+    sim = breaker.simulate(exits, BREAKER_LAYOUT, level, energy, fps, n_frames, fade_out, int(cfg["seed"]))
+    print(f"  ✓ tunnel de {sim['totalRings']} anneaux · compteur {sim['totalRings']} → 0")
 
     data = {
         "version": 2, "template": "breaker", "job": job, "title": src.stem,

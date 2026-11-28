@@ -42,47 +42,37 @@ def check(sim, transitions, fps, gap_half):
         assert np.all(np.hypot(seg[:, 0], seg[:, 1]) <= Rc + 1.5), f"anneau {i}: balle sortie trop tôt"
 
 
-def _ring_angle(d, k, t):
-    p, w = d["ringBase"][k]
-    keys = d["ringKeys"][k]
-    delta = 0.0
-    if keys:
-        ts = [kk[0] for kk in keys]
-        i = int(np.searchsorted(ts, t, side="right"))
-        if i >= len(keys):
-            delta = keys[-1][1]
-        else:
-            tb, db = keys[i]
-            ta, da = (0.0, 0.0) if i == 0 else keys[i - 1]
-            win = min(tb - ta, 0.55)
-            x = min(max((t - (tb - win)) / max(win, 1e-6), 0), 1)
-            delta = da + (db - da) * x * x * (3 - 2 * x)
-    return p + w * t + delta
-
-
 def check_breaker(d):
-    """Template 2 : la balle ne touche jamais la partie pleine d'un anneau, sauf pour rebondir,
-    et passe toujours dans un espace ; compteur décroissant jusqu'à 0."""
+    """Template 2 (tunnel) : chaque fois qu'une ligne d'anneau chevauche la balle, la balle est
+    dans l'ouverture de cet anneau ; compteur décroissant jusqu'à 0."""
     c = d["counter"]
     assert all(a >= b for a, b in zip(c, c[1:])), "le compteur remonte"
-    if d["exits"][-1]["final"]:
-        assert c[-1] == 0
+    assert c[-1] == 0, "le tunnel doit être terminé à la fin"
     L = d["layout"]
     ball = np.array(d["ball"]).reshape(-1, 2)
     sub, fps = d["sub"], d["fps"]
-    step = 2 * math.pi / 3
+    P = np.asarray(d["P"])
+    rho = (np.arange(d["nRings"]) + 1) * L["spacing"]
     bad = 0
-    for i in range(0, len(ball), 1):
+    for i in range(len(ball)):
         t = i / (fps * sub)
+        f = min(int(t * fps), len(P) - 1)
         x, y = ball[i]
         r = math.hypot(x, y)
-        for k, R in enumerate(d["radii"]):
-            if abs(r - R) < L["ballRadius"] * 0.6:   # la balle chevauche la ligne de l'anneau
-                a = math.atan2(y, x) - _ring_angle(d, k, t)
-                dist_gap = min(abs((a - g + math.pi) % (2 * math.pi) - math.pi) for g in d["ringGaps"][k])
-                if dist_gap > L["gapHalfPx"] / R:
-                    bad += 1
-    assert bad == 0, f"{bad} échantillons où la balle traverse une partie pleine"
+        if r < L["innerRadius"] + 4:
+            continue
+        # sortie / rentrée : la porte ouvre aussi les anneaux entre le rond et la balle
+        if r < L["innerRadius"] + L["ballOffset"] + L["ballRadius"] + 6 and any(
+                td - 0.1 <= t <= td + 0.3 for td, _ in d["doors"]):
+            continue
+        rr = L["innerRadius"] + rho - P[f]
+        for k in np.nonzero(np.abs(rr - r) < L["ballRadius"] * 0.6)[0]:
+            xx = min(max((d["ringCross"][k] - t) / d["swing"], 0), 1)
+            ang = d["ringPhase"][k] + d["ringOmega"][k] * t + d["ringAmp"][k] * xx * xx * (3 - 2 * xx)
+            dd = abs((math.atan2(y, x) - ang + math.pi) % (2 * math.pi) - math.pi)
+            if dd > d["ringHalf"][k]:
+                bad += 1
+    assert bad == 0, f"{bad} échantillons où la balle touche la partie pleine d'un anneau"
 
 
 def test_synthetic():

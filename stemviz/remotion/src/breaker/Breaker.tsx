@@ -95,7 +95,6 @@ const Finale: React.FC<{data: BreakerData}> = ({data}) => {
   const {fps, width} = useVideoConfig();
   const S = width / 1080;
   const st0 = breakerState(data, 0);
-  if (!data.exits.some((e) => e.final)) return null;
   const start = Math.round((st0.lastCross + 0.45) * fps);
   if (frame < start) return null;
   const st = breakerState(data, frame);

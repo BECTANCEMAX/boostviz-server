@@ -8,21 +8,22 @@
 Les deux partagent l'analyse (Demucs, BPM, drop), le ciel étoilé + quart de lune et la pochette.
 Les vidéos du template 2 sortent en `output/<morceau>-breaker.mp4`.
 
-## Template 2 « Ring Breaker »
+## Template 2 « tunnel d'anneaux »
 
-* La balle **vit dans le rond central** : elle y rebondit et on entend le **son étouffé**
-  (passe-bas, comme le 0/5 du template 1). Les anneaux autour sont en veille (tamisés).
-* Sur un **1ᵉʳ temps de mesure**, une porte s'ouvre dans le rond, la balle sort : **son au max**,
-  anneaux allumés. Elle file **à travers les espaces** des ~58 anneaux (2 ou 3 espaces irréguliers
-  par anneau, chaque anneau tourne et s'ajuste au dernier moment pour qu'un espace soit pile sous
-  la balle). Elle rebondit sur l'anneau le plus éloigné atteint, revient, repart…
-* Elle **rentre dans le rond pile sur un temps** → son étouffé à nouveau.
-* Calendrier musical : intro étouffée, petite sortie, retour juste avant le drop, **grande sortie sur
-  le drop** (jusqu'au bord de l'écran), puis selon l'énergie de chaque mesure : 3 mesures dehors /
-  1 dedans (fort), 2 / 1 (moyen), 1 / 2 (calme). Sortie finale à travers tous les anneaux → **0** →
-  pochette.
-* Compteur central = nombre de passages restants dans les espaces (arrive à 0 à la fin).
-* Vérifié par `tests/test_physics.py` : la balle ne traverse jamais une partie pleine d'un anneau.
+* **Dans le rond** : la balle rebondit dans le cercle central, le décor est à l'arrêt et le son est
+  **étouffé** (passe-bas, comme le 0/5 du template 1).
+* **Dehors** (sur un 1ᵉʳ temps de mesure, porte qui s'ouvre) : **son au max** et la balle **avance** :
+  elle reste au bord du rond (la caméra la suit) et ce sont les **anneaux qui défilent vers le centre**,
+  plus ou moins vite selon l'énergie de la musique, et disparaissent dans le rond. Le compteur
+  affiche les anneaux restants.
+* Chaque anneau a une **ouverture** : elle est ailleurs tant que l'anneau est loin, puis l'anneau
+  **pivote** dans les 1,5 dernières secondes pour qu'elle arrive pile sous la balle. Les ouvertures
+  forment le **bras noir courbe** qui mène à la balle, comme sur la référence.
+* **Rentrée dans le rond** pile sur un temps → son étouffé, décor figé.
+* Calendrier : intro étouffée, petite sortie, retour juste avant le drop, **grande sortie sur le drop**,
+  puis 3 mesures dehors / 1 dedans (fort), 2 / 1 (moyen), 1 / 2 (calme). À la fin, le dernier anneau
+  passe (compteur **0**, fin du tunnel) → la pochette apparaît.
+* Vérifié par `tests/test_physics.py` : la balle ne touche jamais la partie pleine d'un anneau.
 * Ciel avec ~2,4× plus d'étoiles que le template 1, même lune.
 
 # Template 1 — décomposition de son
