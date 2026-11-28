@@ -46,7 +46,8 @@ def song_info(path: Path, override: str | None = None) -> dict:
         if a:
             return {"artist": a, "title": t}
     title = _clean(tags.get("title") or path.stem)
-    return {"artist": _clean(tags.get("artist", "")), "title": title}
+    artist = re.sub(r"\s*-\s*topic\s*$", "", tags.get("artist", ""), flags=re.I)  # chaînes YouTube « Topic »
+    return {"artist": _clean(artist), "title": title}
 
 
 if __name__ == "__main__":

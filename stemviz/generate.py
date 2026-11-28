@@ -147,6 +147,9 @@ def process(src: Path, cfg: dict, args) -> Path:
     # pistes séparées partagées entre les deux templates
     stems = separation.separate(full, sr, ROOT / "work" / slugify(src.stem) / "stems",
                                 cfg["demucs_model"], cfg["device"], repo)
+    stems, moved = separation.fix_808(stems, sr)
+    if moved:
+        print("  · basse quasi vide : la 808 (graves de la batterie) est basculée dans la basse")
 
     if breaker_mode:
         return process_breaker(src, cfg, args, job, work, pub, out_mp4, full, sr, duration, stems, fps, t_all)

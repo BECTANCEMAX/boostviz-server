@@ -63,3 +63,20 @@ def separate(audio: np.ndarray, sr: int, out_dir: Path, model_name: str, device_
             sf.write(cached[name], arr.T, sr, subtype="FLOAT")
             result[name] = arr
     return result
+
+
+def fix_808(stems: dict[str, np.ndarray], sr: int, cutoff: float = 110.0) -> tuple[dict, bool]:
+    """Rap / trap : Demucs range souvent la 808 dans la batterie et laisse la basse vide.
+    Si la piste basse est quasi muette par rapport aux graves de la batterie, on bascule
+    les graves (< cutoff Hz) de la batterie dans la basse."""
+    from scipy.signal import butter, sosfiltfilt
+
+    sos = butter(4, cutoff, btype="low", fs=sr, output="sos")
+    low = sosfiltfilt(sos, stems["drums"], axis=1).astype(np.float32)
+    rms = lambda x: float(np.sqrt(np.mean(x ** 2)) + 1e-12)  # noqa: E731
+    if rms(stems["bass"]) >= 0.2 * rms(low):
+        return stems, False
+    out = dict(stems)
+    out["bass"] = stems["bass"] + low
+    out["drums"] = stems["drums"] - low
+    return out, True
