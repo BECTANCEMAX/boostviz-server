@@ -126,13 +126,14 @@ const Cta: React.FC<{data: VizData}> = ({data}) => {
       <div
         style={{
           position: 'absolute',
-          top: 1648 * S,
+          top: 1560 * S,
           width: '100%',
           textAlign: 'center',
           color: rgba(accent, 1),
           fontWeight: 800,
           fontSize: 38 * S,
           letterSpacing: 0.5 * S,
+          textShadow: `0 ${2 * S}px ${10 * S}px rgba(0,0,0,0.85), 0 0 ${3 * S}px rgba(0,0,0,0.9)`,
           ...enter(0),
         }}
       >
@@ -142,12 +143,13 @@ const Cta: React.FC<{data: VizData}> = ({data}) => {
         <div
           style={{
             position: 'absolute',
-            top: 1700 * S,
+            top: 1610 * S,
             width: '100%',
             textAlign: 'center',
-            color: COLORS.sub,
+            color: '#E8E4E0',
             fontWeight: 600,
             fontSize: 26 * S,
+            textShadow: `0 ${2 * S}px ${8 * S}px rgba(0,0,0,0.9)`,
             ...enter(Math.round(0.08 * fps)),
           }}
         >

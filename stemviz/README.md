@@ -110,12 +110,18 @@ Sans pochette trouvée, le nom du morceau s'affiche à la place.
 * **Balle** vive (`ball_color: auto` = couleur la plus vive de la pochette, sinon cyan électrique
   `#4DF3FF`) : cœur blanc, halo coloré qui **grandit et s'intensifie à chaque anneau franchi**,
   éclair à chaque évasion, traînée plus longue au fil des étapes.
-* **Peinture** : à chaque impact, la balle laisse une tache de sa couleur collée à l'anneau
+* **Peinture** : à chaque impact, la balle laisse une grosse tache irrégulière de sa couleur (avec pointes, reflet de peinture fraîche et taches satellites) collée à l'anneau
   (qui tourne avec lui et sèche doucement), une traînée, et projette des gouttelettes vers
   l'intérieur. Les taches disparaissent quand l'anneau éclate.
 * **Anneaux** : plus on avance, plus les anneaux restants sont lumineux.
 * **Visualiseur du son complet** : coloré avec la palette extraite de la pochette (dégradé
   haut → bas) ; une pochette noir & blanc donne des barres blanches.
+
+### Décor
+
+Ciel étoilé (nébuleuse douce, ~1100 étoiles, étoiles brillantes qui scintillent plus fort sur
+les temps, lente dérive) et **quart de lune** qui dépasse en bas de l'écran et monte très
+légèrement pendant la vidéo, avec un halo qui respire avec la musique (`remotion/src/sky.ts`).
 
 ### Anneaux élastiques
 

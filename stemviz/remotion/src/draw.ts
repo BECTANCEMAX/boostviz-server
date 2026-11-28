@@ -4,6 +4,7 @@ import {interpolate} from 'remotion';
 import {COLORS, EASE, FONT, TIMING, hexToRgb, mix, rgba, type RGB} from './theme';
 import type {VizData} from './types';
 import {rhythmAt, type Rhythm} from './rhythm';
+import {drawSky} from './sky';
 
 const TAU = Math.PI * 2;
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
@@ -80,6 +81,7 @@ export const drawFrame = (ctx: CanvasRenderingContext2D, d: VizData, frame: numb
   ambient.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = ambient;
   ctx.fillRect(0, 0, W, H);
+  drawSky(ctx, W, H, t, accent, 1337, clamp01(0.5 * level + 0.6 * rh.beat), flash);
   if (flash > 0.002) {
     ctx.fillStyle = rgba(mix(accentLight, [200, 200, 200], 0.5), 0.16 * flash);
     ctx.fillRect(0, 0, W, H);
@@ -517,11 +519,46 @@ const mulberry32 = (a: number) => () => {
   r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
   return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
 };
-const DROP_LIFE = 1.5;
+const DROP_LIFE = 2.2;
+
+// forme de tache de peinture : contour irrégulier + quelques pointes projetées
+type Pt = [number, number];
+const splatShape = (rnd: () => number, r: number, dirAng: number, spikes: number): Pt[] => {
+  const n = 18;
+  const pts: Pt[] = [];
+  const spikeAt = new Set<number>();
+  for (let k = 0; k < spikes; k++) spikeAt.add(Math.floor(rnd() * n));
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * TAU;
+    // les pointes partent plutôt dans la direction du choc
+    const bias = 0.5 + 0.5 * Math.cos(a - dirAng);
+    let rr = r * (0.72 + rnd() * 0.32);
+    if (spikeAt.has(k)) rr = r * (1.35 + rnd() * 0.9 * (0.4 + bias));
+    pts.push([Math.cos(a) * rr, Math.sin(a) * rr]);
+  }
+  return pts;
+};
+const fillShape = (ctx: CanvasRenderingContext2D, pts: Pt[], x: number, y: number, rot: number, s: number) => {
+  const c = Math.cos(rot) * s;
+  const sn = Math.sin(rot) * s;
+  const P = pts.map(([px, py]) => [x + px * c - py * sn, y + px * sn + py * c] as Pt);
+  ctx.beginPath();
+  const n = P.length;
+  const mid = (i: number): Pt => [(P[i][0] + P[(i + 1) % n][0]) / 2, (P[i][1] + P[(i + 1) % n][1]) / 2];
+  const m0 = mid(n - 1);
+  ctx.moveTo(m0[0], m0[1]);
+  for (let i = 0; i < n; i++) {
+    const m = mid(i);
+    ctx.quadraticCurveTo(P[i][0], P[i][1], m[0], m[1]);
+  }
+  ctx.closePath();
+  ctx.fill();
+};
 
 const drawSplats = (ctx: CanvasRenderingContext2D, d: VizData, t: number) => {
   const col = ballRgb(d);
-  const paint = mix(col, COLORS.white, 0.12);
+  const paint = mix(col, COLORS.white, 0.08);
+  const deep = mix(col, [0, 0, 0], 0.18);
   const glow = getGlowColored(col);
   d.rings.forEach((ring, i) => {
     if (!ring.angles || t >= ring.escape + 0.3) return;
@@ -531,62 +568,95 @@ const drawSplats = (ctx: CanvasRenderingContext2D, d: VizData, t: number) => {
       const tau = t - tb;
       if (tau < 0) break;
       const rnd = mulberry32((i + 1) * 7919 + k * 104729);
-      // apparition « splash » avec léger rebond, puis la peinture sèche (s'atténue)
-      const pop = clamp01(1 - Math.exp(-tau * 26) * Math.cos(tau * 34));
-      const dry = 0.6 + 0.4 * Math.exp(-tau / 2.2);
+      // éclosion rapide avec léger rebond, puis la peinture sèche doucement
+      const pop = clamp01(1 - Math.exp(-tau * 22) * Math.cos(tau * 30));
+      const dry = 0.62 + 0.38 * Math.exp(-tau / 2.5);
       const alpha = escFade * dry;
       if (alpha <= 0.01) continue;
-      const base = ring.angles[k] + ring.omega * tau; // collée à l'anneau qui tourne
+      const rot = ring.omega * tau; // collée à l'anneau qui tourne
+      const base = ring.angles[k] + rot;
       const R = ring.radius;
-      // traînée de peinture le long de l'anneau
+      const inward = base + Math.PI;
+
+      // halo lumineux sous la peinture (s'estompe)
+      const hx = Math.cos(base) * R;
+      const hy = Math.sin(base) * R;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = (0.35 + 0.5 * Math.exp(-tau * 4)) * alpha;
+      const gs = 120 + 120 * Math.exp(-tau * 5);
+      ctx.drawImage(glow, hx - gs / 2, hy - gs / 2, gs, gs);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+
+      // coulure le long de l'anneau
       const dir = rnd() < 0.5 ? -1 : 1;
-      const smear = (0.07 + rnd() * 0.12) * pop;
-      ctx.strokeStyle = rgba(paint, 0.85 * alpha);
+      const smear = (0.09 + rnd() * 0.14) * pop;
+      ctx.strokeStyle = rgba(paint, 0.9 * alpha);
       ctx.lineCap = 'round';
-      ctx.lineWidth = 7 + rnd() * 4;
+      ctx.lineWidth = 9 + rnd() * 5;
       ctx.beginPath();
       ctx.arc(0, 0, R + 1, Math.min(base, base + dir * smear), Math.max(base, base + dir * smear));
       ctx.stroke();
-      // taches (une principale + satellites)
-      const blobs = 7 + Math.floor(rnd() * 5);
-      for (let b = 0; b < blobs; b++) {
-        const main = b === 0;
-        const da = main ? 0 : (rnd() - 0.5) * 0.3;
-        const dr = main ? 0 : (rnd() - 0.65) * 30;
-        const rad = (main ? 10 + rnd() * 4 : 2.4 + rnd() * 5.5) * pop;
+
+      // tache principale (forme irrégulière, pointes vers l'intérieur) + reflet « peinture fraîche »
+      const mainR = (17 + rnd() * 7) * pop;
+      const shape = splatShape(rnd, 1, Math.PI, 4 + Math.floor(rnd() * 3));
+      ctx.fillStyle = rgba(deep, alpha);
+      fillShape(ctx, shape, hx, hy, inward, mainR * 1.06);
+      ctx.fillStyle = rgba(paint, alpha);
+      fillShape(ctx, shape, hx, hy, inward, mainR);
+      ctx.fillStyle = rgba(COLORS.white, 0.55 * alpha * Math.exp(-tau * 0.8));
+      ctx.beginPath();
+      ctx.arc(hx - mainR * 0.25, hy - mainR * 0.3, mainR * 0.18, 0, TAU);
+      ctx.fill();
+
+      // taches satellites autour
+      const sats = 7 + Math.floor(rnd() * 5);
+      for (let b = 0; b < sats; b++) {
+        const da = (rnd() - 0.5) * 0.4;
+        const dr = -rnd() * 46 + 10;
         const a = base + da;
         const x = Math.cos(a) * (R + dr);
         const y = Math.sin(a) * (R + dr);
-        if (main) {
-          ctx.globalCompositeOperation = 'lighter';
-          ctx.globalAlpha = 0.7 * alpha;
-          const gs = 80 + 90 * Math.exp(-tau * 6);
-          ctx.drawImage(glow, x - gs / 2, y - gs / 2, gs, gs);
-          ctx.globalAlpha = 1;
-          ctx.globalCompositeOperation = 'source-over';
-        }
-        ctx.fillStyle = rgba(paint, alpha);
-        ctx.beginPath();
-        ctx.arc(x, y, rad, 0, TAU);
-        ctx.fill();
+        const rr = (3 + rnd() * 7) * pop;
+        const sh = splatShape(rnd, 1, rnd() * TAU, 1 + Math.floor(rnd() * 2));
+        ctx.fillStyle = rgba(paint, alpha * 0.95);
+        fillShape(ctx, sh, x, y, rnd() * TAU, rr);
       }
-      // gouttelettes projetées vers l'intérieur (monde, ne tournent pas)
+
+      // gouttes projetées vers l'intérieur : s'étirent en vol puis se posent (monde fixe)
       if (tau < DROP_LIFE) {
         const nx = Math.cos(ring.angles[k]);
         const ny = Math.sin(ring.angles[k]);
-        const drops = 12 + Math.floor(rnd() * 8);
-        const fadeD = Math.pow(1 - tau / DROP_LIFE, 1.3) * escFade;
+        const drops = 14 + Math.floor(rnd() * 8);
+        const fadeD = Math.pow(1 - tau / DROP_LIFE, 1.2) * escFade;
+        const kk = (1 - Math.exp(-5 * tau)) / 5;
+        const kPrev = (1 - Math.exp(-5 * Math.max(0, tau - 0.045))) / 5;
+        ctx.lineCap = 'round';
         for (let q = 0; q < drops; q++) {
-          const spread = (rnd() - 0.5) * 2.0;
+          const spread = (rnd() - 0.5) * 2.2;
           const c = Math.cos(spread);
           const sn = Math.sin(spread);
-          const vx = (-nx * c + ny * sn) * (110 + rnd() * 300);
-          const vy = (-ny * c - nx * sn) * (110 + rnd() * 300);
-          const kk = (1 - Math.exp(-6 * tau)) / 6;
-          const x = nx * (R - 4) + vx * kk;
-          const y = ny * (R - 4) + vy * kk;
-          const rad = 1.8 + rnd() * 3.4;
-          ctx.fillStyle = rgba(mix(paint, COLORS.white, 0.25 * Math.exp(-tau * 5)), fadeD);
+          const sp = 140 + rnd() * 420;
+          const vx = (-nx * c + ny * sn) * sp;
+          const vy = (-ny * c - nx * sn) * sp;
+          const x0 = nx * (R - 6);
+          const y0 = ny * (R - 6);
+          const x = x0 + vx * kk;
+          const y = y0 + vy * kk;
+          const rad = 2.4 + rnd() * 4.4;
+          const color = rgba(mix(paint, COLORS.white, 0.3 * Math.exp(-tau * 4)), fadeD);
+          // traînée de vol (disparaît quand la goutte s'arrête)
+          const speedNow = Math.exp(-5 * tau);
+          if (speedNow > 0.08) {
+            ctx.strokeStyle = color;
+            ctx.lineWidth = rad * 1.6;
+            ctx.beginPath();
+            ctx.moveTo(x0 + vx * kPrev, y0 + vy * kPrev);
+            ctx.lineTo(x, y);
+            ctx.stroke();
+          }
+          ctx.fillStyle = color;
           ctx.beginPath();
           ctx.arc(x, y, rad, 0, TAU);
           ctx.fill();
