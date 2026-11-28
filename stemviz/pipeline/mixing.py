@@ -81,3 +81,22 @@ def build_full(full: np.ndarray, sr: int, tl: Timeline) -> np.ndarray:
     fade_out = np.clip(1 - (np.arange(n) - tail_start) / (TAIL * sr), 0, 1) ** 2
     out *= fade_in * fade_out
     return _master(out, sr)
+
+
+def build_breaker(full: np.ndarray, sr: int, tl: Timeline, outside: list[list[float]],
+                  cutoff: float) -> np.ndarray:
+    """Template 2 : son étouffé (passe-bas) quand la balle est dans le rond, son plein dehors."""
+    a = int(round(tl.start * sr))
+    n = int(round(((tl.end - tl.start) + TAIL) * sr))
+    x = _pad(full[:, a:a + n], n).copy()
+    sos = butter(4, cutoff, btype="low", fs=sr, output="sos")
+    muffled = sosfiltfilt(sos, x, axis=1).astype(np.float32) * 1.5
+    g = np.zeros(n, np.float32)
+    for t0, t1 in outside:
+        g = np.maximum(g, _ramp(n, t0 * sr, sr) * (1 - _ramp(n, t1 * sr, sr)))
+    out = muffled * (1 - g) + x * g
+    fade_in = np.clip(np.arange(n) / (0.06 * sr), 0, 1)
+    tail_start = (tl.end - tl.start) * sr
+    fade_out = np.clip(1 - (np.arange(n) - tail_start) / (TAIL * sr), 0, 1) ** 2
+    out *= fade_in * fade_out
+    return _master(out, sr)

@@ -10,18 +10,20 @@ Les vidéos du template 2 sortent en `output/<morceau>-breaker.mp4`.
 
 ## Template 2 « Ring Breaker »
 
-* ~100 anneaux fins visibles en dégradé (doré → rose → lavande → bleu, `breaker.ring_colors`),
-  halo chaud au centre, compteur dans le disque central (`breaker.counter_start`, 2000 par défaut).
-* **Calme** : la balle rebondit dans le disque (vitesse = énergie du son), le compteur est figé.
-* **Cassage** (calé sur un 1ᵉʳ temps de mesure) : la balle sort pile au bon moment, part en spirale ;
-  son avancée suit les coups de batterie, elle laisse un **gros coup de pinceau noir** qui gomme
-  les anneaux, le compteur descend anneau par anneau. Puis les anneaux restants **se resserrent**
-  vers le centre et la balle revient au bord du disque.
-* Rythme des cassages selon l'énergie basse + batterie de chaque mesure : partie forte → 6 temps
-  de cassage / 2 de calme, moyenne → 4 / 4, calme → la balle rebondit ; **le drop** déclenche un
-  cassage plus long et plus large ; le **cassage final** vide l'écran → **0** → la pochette apparaît.
-* Passage : ~13 s avant le drop + ~32 s après (`breaker.duration`, `breaker.pre_drop`).
-* Ciel avec ~2,4× plus d'étoiles que le template 1.
+* La balle **vit dans le rond central** : elle y rebondit et on entend le **son étouffé**
+  (passe-bas, comme le 0/5 du template 1). Les anneaux autour sont en veille (tamisés).
+* Sur un **1ᵉʳ temps de mesure**, une porte s'ouvre dans le rond, la balle sort : **son au max**,
+  anneaux allumés. Elle file **à travers les espaces** des ~58 anneaux (2 ou 3 espaces irréguliers
+  par anneau, chaque anneau tourne et s'ajuste au dernier moment pour qu'un espace soit pile sous
+  la balle). Elle rebondit sur l'anneau le plus éloigné atteint, revient, repart…
+* Elle **rentre dans le rond pile sur un temps** → son étouffé à nouveau.
+* Calendrier musical : intro étouffée, petite sortie, retour juste avant le drop, **grande sortie sur
+  le drop** (jusqu'au bord de l'écran), puis selon l'énergie de chaque mesure : 3 mesures dehors /
+  1 dedans (fort), 2 / 1 (moyen), 1 / 2 (calme). Sortie finale à travers tous les anneaux → **0** →
+  pochette.
+* Compteur central = nombre de passages restants dans les espaces (arrive à 0 à la fin).
+* Vérifié par `tests/test_physics.py` : la balle ne traverse jamais une partie pleine d'un anneau.
+* Ciel avec ~2,4× plus d'étoiles que le template 1, même lune.
 
 # Template 1 — décomposition de son
 

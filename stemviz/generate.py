@@ -228,44 +228,55 @@ def process(src: Path, cfg: dict, args) -> Path:
 
 # Mise en page du template 2 (coordonnées 1080×1920)
 BREAKER_LAYOUT = {
-    "cx": 540, "cy": 900, "innerRadius": 150, "gap": 11.0, "ringWidth": 1.9,
-    "maxRadius": 1180, "ballRadius": 12.0, "ballSpeed": 700.0,
+    "cx": 540, "cy": 900, "innerRadius": 150, "spacing": 15.0, "rings": 58, "ringWidth": 2.6,
+    "gapHalfPx": 34.0, "ballRadius": 11.0, "ballSpeed": 900.0,
 }
 
 
 def process_breaker(src, cfg, args, job, work, pub, out_mp4, full, sr, duration, stems, fps, t_all):
-    """Template 2 « Ring Breaker »."""
+    """Template 2 : la balle sort du rond et passe dans les espaces des anneaux (son plein),
+    puis rentre dans le rond (son étouffé), le tout calé sur les mesures."""
     b = cfg["breaker"]
     step("Analyse : BPM, temps forts, choix du passage (template 2)")
     sub = dict(cfg, pre_drop_duration=b["pre_drop"], post_drop_min=b["duration"] - b["pre_drop"],
                target_duration=b["duration"])
     tl = analysis.choose_passage(sub, duration, sr, full, stems)
     print(f"  ✓ {tl.tempo:.1f} BPM · passage {tl.start:.2f}s → {tl.end:.2f}s · drop à {tl.drop:.2f}s")
+    n_total = int(round(((tl.end - tl.start) + mixing.TAIL) * fps))
+    a = int(round(tl.start * sr))
+    n_s = int(round(((tl.end - tl.start) + mixing.TAIL) * sr))
+    full_seg = mixing._pad(full[:, a:a + n_s], n_s)
+    seg = {k: mixing._pad(v[:, a:a + n_s], n_s) for k, v in stems.items()}
 
-    step("Audio : morceau original sur le passage")
-    out_audio = mixing.build_full(full, sr, tl)
+    step("Calendrier des sorties de la balle")
+    # énergie par piste (sur le son plein) pour décider quand / jusqu'où la balle sort
+    pre = features.extract(full_seg, seg, sr, fps, n_total, tl)
+    fade_out = tl.end - tl.start
+    exits = breaker.schedule(tl, pre["stems"], fps, fade_out, BREAKER_LAYOUT["rings"])
+    for x in exits:
+        dur = "→ fin" if x["final"] else f"{x['t_in'] - x['t_out']:.1f}s"
+        print(f"  · sortie à {x['t_out']:6.2f}s ({dur}) profondeur {x['depth']} anneaux"
+              + (" · DROP" if x["drop"] else "") + (" · FINAL" if x["final"] else ""))
+
+    step("Audio : étouffé dans le rond, plein dehors")
+    outside = [[x["t_out"], x["t_in"] if x["t_in"] is not None else fade_out + 5] for x in exits]
+    out_audio = mixing.build_breaker(full, sr, tl, outside, cfg["muffle_cutoff"])
     sf.write(pub / "audio.wav", out_audio.T, sr, subtype="PCM_16")
     n_frames = int(round(out_audio.shape[1] / sr * fps))
-    a = int(round(tl.start * sr))
-    seg = {k: mixing._pad(v[:, a:a + out_audio.shape[1]], out_audio.shape[1]) for k, v in stems.items()}
 
     step("Extraction des données audio-réactives")
     feats = features.extract(out_audio, seg, sr, fps, n_frames, tl)
     level = feats.pop("_level")
 
-    step("Calendrier des cassages + simulation")
-    fade_out = tl.end - tl.start
-    brk = breaker.schedule(tl, feats["stems"], fps, n_frames, fade_out)
-    sim = breaker.simulate(brk, BREAKER_LAYOUT, level, np.asarray(feats["stems"]["drums"]) / 100, fps,
-                           n_frames, int(b["counter_start"]), int(cfg["seed"]))
-    print(f"  ✓ {len(brk)} cassages · {sim['totalRings']} anneaux détruits · compteur {b['counter_start']} → 0")
+    step("Simulation : balle, espaces des anneaux, porte du rond")
+    sim = breaker.simulate(exits, BREAKER_LAYOUT, level, fps, n_frames, int(cfg["seed"]))
+    print(f"  ✓ {sim['totalCross']} passages dans les espaces · compteur {sim['totalCross']} → 0")
 
     data = {
-        "version": 1, "template": "breaker", "job": job, "title": src.stem,
+        "version": 2, "template": "breaker", "job": job, "title": src.stem,
         "fps": fps, "width": cfg["width"], "height": cfg["height"], "durationInFrames": n_frames,
         "accent": cfg["accent_color"], "beatFx": float(cfg["beat_effects"]),
-        "layout": BREAKER_LAYOUT, "ringColors": b["ring_colors"],
-        "ballColor": b["ball_color"],
+        "layout": BREAKER_LAYOUT, "ringColors": b["ring_colors"], "ballColor": b["ball_color"],
         "song": songinfo.song_info(src, cfg.get("song_name")) if cfg["show_song_name"] else None,
         "timeline": {"tempo": tl.tempo, "bar": tl.bar, "start": tl.start, "drop": tl.drop,
                      "transitions": tl.transitions,

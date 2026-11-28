@@ -10,8 +10,7 @@ DEFAULTS = {
     "template": "stems",
     "breaker": {
         "duration": 45,
-        "pre_drop": 13,
-        "counter_start": 2000,
+        "pre_drop": 9,
         "ball_color": "#FFE15A",
         "ring_colors": ["#FFD58A", "#FF9FC2", "#B99BFF", "#7F9CFF", "#5B6FE0"],
     },

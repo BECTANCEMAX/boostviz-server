@@ -61,7 +61,7 @@ const Counter: React.FC<{data: BreakerData}> = ({data}) => {
     lastChange = 99;
   }
   const pop = Math.exp(-lastChange / (0.06 * fps));
-  const fadeForCover = data.cover ? 1 - interpolate(st.finale, [0, 0.6], [0, 1], {extrapolateRight: 'clamp'}) : 1;
+  const fadeForCover = data.cover ? 1 - st.finale : 1;
   const accent = hexToRgb(data.ringColors[0]);
   const scale = (1 + 0.07 * pop + 0.04 * st.kick) * (value === 0 ? 1 + 0.25 * st.finale : 1);
   return (
@@ -94,9 +94,9 @@ const Finale: React.FC<{data: BreakerData}> = ({data}) => {
   const frame = useCurrentFrame();
   const {fps, width} = useVideoConfig();
   const S = width / 1080;
-  const fin = data.breaks.find((b) => b.final);
-  if (!fin) return null;
-  const start = Math.round((fin.t1 + 0.7) * fps);
+  const st0 = breakerState(data, 0);
+  if (!data.exits.some((e) => e.final)) return null;
+  const start = Math.round((st0.lastCross + 0.45) * fps);
   if (frame < start) return null;
   const st = breakerState(data, frame);
   const s = spring({frame: frame - start, fps, config: {damping: 12, stiffness: 160, mass: 0.7}});

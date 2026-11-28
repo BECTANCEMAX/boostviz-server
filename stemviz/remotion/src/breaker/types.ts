@@ -1,5 +1,3 @@
-export type Stroke = {t0: number; t1: number; D0: number; seed: number; pts: number[][]}; // [t, theta, A, width]
-
 export type BreakerData = {
   template: 'breaker';
   job: string;
@@ -13,9 +11,10 @@ export type BreakerData = {
     cx: number;
     cy: number;
     innerRadius: number;
-    gap: number;
+    spacing: number;
+    rings: number;
     ringWidth: number;
-    maxRadius: number;
+    gapHalfPx: number;
     ballRadius: number;
     ballSpeed: number;
   };
@@ -34,19 +33,22 @@ export type BreakerData = {
   };
   ball: number[];
   sub: number;
-  strokes: Stroke[];
-  dv: number[];
+  radii: number[];
+  ringBase: [number, number][]; // [phase, vitesse rad/s]
+  ringKeys: [number, number][][];
+  ringGaps: number[][]; // par anneau : positions des espaces (rad) // par anneau : [t, delta]
+  doors: [number, number, string][]; // [t, angle, 'out'|'in']
+  crossings: [number, number, number][]; // [t, anneau, angle]
+  outside: [number, number][];
   counter: number[];
-  breaks: {t0: number; t1: number; n: number; D0: number; energy: number; big: boolean; final?: boolean}[];
-  totalRings: number;
+  totalCross: number;
+  exits: {t_out: number; t_in: number | null; depth: number; final: boolean; drop: boolean}[];
   features: {
     level: number[];
     low: number[];
     mid: number[];
     high: number[];
-    spectrum: number[][];
     stems: Record<string, number[]>;
-    onsets: Record<string, [number, number][]>;
     kicks?: [number, number][];
     snares?: [number, number][];
     beats: number[];
