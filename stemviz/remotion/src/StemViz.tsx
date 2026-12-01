@@ -173,7 +173,16 @@ const Cover: React.FC<{data: VizData}> = ({data}) => {
   const enter = spring({frame: frame - start, fps, config: {damping: 12, stiffness: 170, mass: 0.7}});
   const ringIn = spring({frame: frame - start - Math.round(0.12 * fps), fps, config: {damping: 20, stiffness: 120}});
   const square = data.coverShape !== 'circle';
-  const size = (square ? 300 : 304) * S;
+  const song = data.song;
+  const withName = square && !!song?.title;
+  // avec le nom du morceau : pochette un peu plus petite et remontée, le nom dessous dans le disque
+  const size = (withName ? 262 : square ? 300 : 304) * S;
+  const yOff = (withName ? -38 : 0) * S;
+  const title = (song?.title ?? '').toUpperCase();
+  const artist = (song?.artist ?? '').toUpperCase();
+  const titleSize = Math.max(22, Math.min(40, 350 / (Math.max(1, title.length) * 0.62)));
+  const artistSize = Math.max(16, Math.min(22, 300 / (Math.max(1, artist.length) * 0.75)));
+  const sName = spring({frame: frame - start - Math.round(0.22 * fps), fps, config: {damping: 16, stiffness: 150}});
   const t = frame / fps;
   const scale = interpolate(enter, [0, 1], [0.4, 1]) * (1 + 0.04 * rh.kick + 0.006 * Math.sin(t * 2.2));
   const rot = interpolate(enter, [0, 1], [-25, 0]) + Math.sin(t * 0.7) * 1.2;
@@ -183,7 +192,7 @@ const Cover: React.FC<{data: VizData}> = ({data}) => {
         style={{
           position: 'absolute',
           left: (width - size) / 2,
-          top: data.layout.cy * S - size / 2,
+          top: data.layout.cy * S - size / 2 + yOff,
           width: size,
           height: size,
           borderRadius: square ? 18 * S : '50%',
@@ -196,6 +205,38 @@ const Cover: React.FC<{data: VizData}> = ({data}) => {
       >
         <Img src={staticFile(`jobs/${data.job}/${data.cover}`)} style={{width: '100%', height: '100%', objectFit: 'cover'}} />
       </div>
+      {withName ? (
+        <div
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: data.layout.cy * S + yOff + size / 2 + 16 * S,
+            textAlign: 'center',
+            fontFamily: FONT,
+            opacity: sName,
+            transform: `translateY(${(1 - sName) * 14 * S}px) scale(${1 + 0.03 * rh.kick})`,
+          }}
+        >
+          {artist ? (
+            <div style={{color: rgba(hexToRgb(data.palette?.[0] ?? data.accent), 1), fontWeight: 800, fontSize: artistSize * S, letterSpacing: 4 * S, lineHeight: 1.1}}>
+              {artist}
+            </div>
+          ) : null}
+          <div
+            style={{
+              color: 'white',
+              fontWeight: 900,
+              fontSize: titleSize * S,
+              letterSpacing: -0.5 * S,
+              lineHeight: 1.1,
+              textShadow: `0 0 ${14 * S}px ${rgba(accent, 0.4 + 0.3 * rh.kick)}`,
+            }}
+          >
+            {title}
+          </div>
+        </div>
+      ) : null}
     </AbsoluteFill>
   );
 };

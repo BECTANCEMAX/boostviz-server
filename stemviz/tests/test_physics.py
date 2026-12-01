@@ -82,7 +82,7 @@ def test_synthetic():
     for seed in range(12):
         tr = [3.6, 7.4, 11.2, 15.0, 20.6]
         sim = physics.simulate(LAYOUT["radii"], LAYOUT["ball_r"], LAYOUT["ring_w"], LAYOUT["gap_half"],
-                               tr, level, fps, n, 760.0, seed)
+                               tr, level, fps, n, 1250.0, seed)
         check(sim, tr, fps, LAYOUT["gap_half"])
 
 

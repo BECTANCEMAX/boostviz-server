@@ -357,7 +357,7 @@ const drawVisualizer = (
   const intro = prog(t, drop, TIMING.vizIntro, EASE.out);
   const pulse = 1 + 0.035 * low + 0.04 * rh.kick;
   const squareCover = !!d.cover && d.coverShape !== 'circle';
-  const inner = (squareCover ? 226 : 168) * pulse;
+  const inner = (squareCover ? 250 : 168) * pulse;
 
   // disque central
   ctx.fillStyle = 'rgba(0,0,0,0.9)';

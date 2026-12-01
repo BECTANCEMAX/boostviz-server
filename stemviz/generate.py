@@ -38,7 +38,7 @@ LAYOUT = {
     "cx": 540, "cy": 1000,
     "radii": [190, 278, 366, 454, 542],
     "ringWidth": 4.0, "ballRadius": 9.0, "gapHalf": 0.36,
-    "ballSpeed": 760.0,
+    "ballSpeed": 1250.0,   # balle rapide : plus de rebonds par étape (timing des étapes inchangé)
 }
 
 

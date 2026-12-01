@@ -17,6 +17,7 @@ _JUNK = re.compile(
 
 def _clean(s: str) -> str:
     s = s.replace("_", " ")
+    s = re.sub(r"\s*\[[^\]]*\]", "", s)   # « [Grand Garçon] » (album) → retiré
     for _ in range(3):
         s = _JUNK.sub("", s)
     return re.sub(r"\s{2,}", " ", s).strip(" -–|")
