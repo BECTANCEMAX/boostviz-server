@@ -25,7 +25,8 @@ export type VizData = {
   coverShape?: 'square' | 'circle';
   palette?: string[] | null;
   ballColor?: string;
-  cta: {text: string; sub: string};
+  cta: {text: string; sub: string; delay?: number | null; pulse?: boolean};
+  badge?: string | null;
   layout: {
     cx: number;
     cy: number;

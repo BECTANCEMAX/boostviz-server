@@ -187,7 +187,9 @@ def process(src: Path, cfg: dict, args) -> Path:
         "fps": fps, "width": cfg["width"], "height": cfg["height"], "durationInFrames": n_frames,
         "accent": cfg["accent_color"], "titles": cfg["titles"], "labels": cfg["ring_labels"],
         "beatFx": float(cfg["beat_effects"]),
-        "cta": {"text": cfg["cta_text"], "sub": cfg["cta_subtext"]},
+        "cta": {"text": cfg["cta_text"], "sub": cfg["cta_subtext"],
+                "delay": cfg.get("cta_delay"), "pulse": bool(cfg.get("cta_pulse"))},
+        "badge": cfg.get("badge"),
         "song": songinfo.song_info(src, cfg.get("song_name")) if cfg["show_song_name"] else None,
         "layout": LAYOUT,
         "timeline": {"tempo": tl.tempo, "bar": tl.bar, "start": tl.start, "drop": tl.drop,
@@ -322,6 +324,11 @@ def main():
     ap.add_argument("--duration", type=float, help="durée cible (s)")
     ap.add_argument("--seed", type=int)
     ap.add_argument("--pre-drop", type=float, help="durée de la progression 0/5→4/5 (s)")
+    ap.add_argument("--cta", help="texte d'appel à l'action au son complet")
+    ap.add_argument("--cta-sub", help="sous-texte de l'appel à l'action")
+    ap.add_argument("--cta-delay", type=float, help="délai d'apparition du texte après le drop (s)")
+    ap.add_argument("--cta-pulse", action="store_true", help="le texte pulse sur le rythme")
+    ap.add_argument("--badge", help='petite étiquette en haut, ex. "SON 1 / 2"')
     ap.add_argument("--post-drop", type=float, help="durée minimale du son complet (s)")
     ap.add_argument("--cover", help="image de pochette à afficher au son complet")
     ap.add_argument("--name", help='nom affiché au son complet, ex. "Jamso - Pilote"')
@@ -344,6 +351,12 @@ def main():
         cfg["cover"] = args.cover
     if args.name:
         cfg["song_name"] = args.name
+    for k_, v_ in (("cta_text", args.cta), ("cta_subtext", args.cta_sub), ("cta_delay", args.cta_delay),
+                   ("badge", args.badge)):
+        if v_ is not None:
+            cfg[k_] = v_
+    if args.cta_pulse:
+        cfg["cta_pulse"] = True
     if args.pre_drop:
         cfg["pre_drop_duration"] = args.pre_drop
     if args.post_drop:

@@ -115,11 +115,14 @@ const Cta: React.FC<{data: VizData}> = ({data}) => {
   const {fps, width} = useVideoConfig();
   if (!data.cta.text) return null;
   const S = width / 1080;
-  const start = data.timeline.transitionFrames[4] + Math.round(TIMING.ctaDelay * fps);
+  const start = data.timeline.transitionFrames[4] + Math.round((data.cta.delay ?? TIMING.ctaDelay) * fps);
   const accent = hexToRgb(data.accent);
+  // option : le texte pulse sur les temps (pour retenir le spectateur)
+  const rh = rhythmAt(data, frame);
+  const pulse = data.cta.pulse ? 1 + 0.07 * rh.beat + 0.04 * rh.kick : 1;
   const enter = (delay: number) => {
     const s = spring({frame: frame - start - delay, fps, config: {damping: 18, stiffness: 160}});
-    return {opacity: s, transform: `translateY(${(1 - s) * 26 * S}px) scale(${0.96 + 0.04 * s})`};
+    return {opacity: s, transform: `translateY(${(1 - s) * 26 * S}px) scale(${(0.96 + 0.04 * s) * pulse})`};
   };
   return (
     <AbsoluteFill style={{fontFamily: FONT}}>
@@ -320,6 +323,38 @@ const SongName: React.FC<{data: VizData}> = ({data}) => {
   );
 };
 
+// Petite étiquette en haut (ex. « SON 1 / 2 ») : visible toute la vidéo
+const Badge: React.FC<{data: VizData}> = ({data}) => {
+  const frame = useCurrentFrame();
+  const {fps, width} = useVideoConfig();
+  if (!data.badge) return null;
+  const S = width / 1080;
+  const s = spring({frame: frame - Math.round(0.1 * fps), fps, config: {damping: 16, stiffness: 170}});
+  const accent = hexToRgb(data.palette?.[0] ?? data.accent);
+  return (
+    <AbsoluteFill style={{fontFamily: FONT, pointerEvents: 'none'}}>
+      <div style={{position: 'absolute', top: 168 * S, width: '100%', display: 'flex', justifyContent: 'center'}}>
+        <div
+          style={{
+            padding: `${8 * S}px ${22 * S}px`,
+            borderRadius: 999,
+            backgroundColor: rgba(accent, 0.95),
+            color: '#120D0D',
+            fontWeight: 900,
+            fontSize: 26 * S,
+            letterSpacing: 3 * S,
+            opacity: s,
+            transform: `translateY(${(1 - s) * -16 * S}px) scale(${0.9 + 0.1 * s})`,
+            boxShadow: `0 0 ${18 * S}px ${rgba(accent, 0.45)}`,
+          }}
+        >
+          {data.badge}
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+};
+
 const Fades: React.FC<{data: VizData}> = ({data}) => {
   const frame = useCurrentFrame();
   const {fps, durationInFrames} = useVideoConfig();
@@ -358,6 +393,7 @@ export const StemViz: React.FC<Props> = ({job}) => {
       <Html5Audio src={staticFile(`jobs/${data.job}/audio.wav`)} />
       <Canvas data={data} />
       <Titles data={data} />
+      <Badge data={data} />
       {data.cover ? <Cover data={data} /> : <SongName data={data} />}
       <Cta data={data} />
       <Grain />
