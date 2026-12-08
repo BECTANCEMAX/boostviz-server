@@ -18,6 +18,8 @@ _JUNK = re.compile(
 def _clean(s: str) -> str:
     s = s.replace("_", " ")
     s = re.sub(r"\s*\[[^\]]*\]", "", s)   # « [Grand Garçon] » (album) → retiré
+    s = re.sub(r"\s*#\S+", "", s)                                   # hashtags
+    s = re.sub(r"\s*\(?\b(disponible|dispo|out now|sortie)\b.*$", "", s, flags=re.I)  # « Disponible Vendredi »
     for _ in range(3):
         s = _JUNK.sub("", s)
     return re.sub(r"\s{2,}", " ", s).strip(" -–|")

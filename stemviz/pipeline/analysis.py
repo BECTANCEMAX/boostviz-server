@@ -147,36 +147,44 @@ def choose_passage(cfg: dict, duration: float, sr: int, mix: np.ndarray,
     else:  # morceau sans coupure : tous les 1ers temps, l'attaque compte moins
         cand_beats = [(int(np.argmin(np.abs(beats - d))), 0.3) for d in downbeats]
 
-    best, best_score, ranked = None, -1.0, []
-    for k, strength in cand_beats:
-        db = list(beats[k % 4::4])            # mesures calées sur le temps du drop
-        j = db.index(beats[k])
-        if j + n_post >= len(db):
-            continue
-        d = db[j]
-        post = _mean(env["mix"], d, d + 10)
-        loud = post / peak                      # 1 = la partie la plus intense du morceau
-        voc_post = pres("vocals", d, d + 10)
-        drop_score = strength * loud ** 2 * (0.6 + 0.4 * voc_post) * (1 - 0.15 * d / duration)
-        # meilleure répartition des étapes : chaque étape doit apporter un son audible
-        local_best = None
-        for combo, shape in allocs:
-            n = int(combo.sum())
-            if j - n < 0:
+    def evaluate(cand_beats):
+        best, best_score, ranked = None, -1.0, []
+        for k, strength in cand_beats:
+            db = list(beats[k % 4::4])            # mesures calées sur le temps du drop
+            j = db.index(beats[k])
+            if j + n_post >= len(db):
                 continue
-            cum = np.concatenate([[0], np.cumsum(combo)])
-            st = [db[j - n + c] for c in cum]
-            v = [pres(stage_stem[i], st[i], st[i + 1]) for i in range(5)]
-            # 0/5 et 1/5 : on n'entend QUE la voix → elle doit être là quasiment tout le temps
-            sc = (0.05 + min(v[0], v[1])) ** 1.5 * float(np.prod([0.3 + 0.7 * x for x in v[2:]])) * shape
-            if local_best is None or sc > local_best[0]:
-                local_best = (sc, st, v)
-        if local_best is None:
-            continue
-        score = drop_score * local_best[0] ** 0.5
-        ranked.append((score, d, local_best[1][0], local_best[2], strength))
-        if score > best_score:
-            best, best_score = (j, local_best[1], db), score
+            d = db[j]
+            post = _mean(env["mix"], d, d + 10)
+            loud = post / peak                      # 1 = la partie la plus intense du morceau
+            voc_post = pres("vocals", d, d + 10)
+            drop_score = strength * loud ** 2 * (0.6 + 0.4 * voc_post) * (1 - 0.15 * d / duration)
+            # meilleure répartition des étapes : chaque étape doit apporter un son audible
+            local_best = None
+            for combo, shape in allocs:
+                n = int(combo.sum())
+                if j - n < 0:
+                    continue
+                cum = np.concatenate([[0], np.cumsum(combo)])
+                st = [db[j - n + c] for c in cum]
+                v = [pres(stage_stem[i], st[i], st[i + 1]) for i in range(5)]
+                # 0/5 et 1/5 : on n'entend QUE la voix → elle doit être là quasiment tout le temps
+                sc = (0.05 + min(v[0], v[1])) ** 1.5 * float(np.prod([0.3 + 0.7 * x for x in v[2:]])) * shape
+                if local_best is None or sc > local_best[0]:
+                    local_best = (sc, st, v)
+            if local_best is None:
+                continue
+            score = drop_score * local_best[0] ** 0.5
+            ranked.append((score, d, local_best[1][0], local_best[2], strength))
+            if score > best_score:
+                best, best_score = (j, local_best[1], db), score
+        return best, best_score, ranked
+
+    best, best_score, ranked = evaluate(cand_beats)
+    if best is None and cfg.get("drop_time") is None:
+        # extrait court / pas de drop exploitable : on essaie tous les 1ers temps
+        best, best_score, ranked = evaluate([(int(np.argmin(np.abs(beats - d))), 0.3) for d in downbeats])
+
     if _grid is None and ranked:
         for sc, d, s0, v, stg in sorted(ranked, reverse=True)[:4]:
             print(f"    candidat drop {d:6.2f}s (attaque {stg:.2f}, début {s0:6.2f}s) score {sc:.3f} · "
