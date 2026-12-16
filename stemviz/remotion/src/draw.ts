@@ -47,7 +47,9 @@ const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 };
 
-export const drawFrame = (ctx: CanvasRenderingContext2D, d: VizData, frame: number) => {
+// layer : 'all' = tout ; 'bg' = fond + ciel + lune seulement ; 'fg' = tout le reste sur fond transparent
+// (permet d'intercaler le clip vidéo en transparence entre le ciel et les anneaux)
+export const drawFrame = (ctx: CanvasRenderingContext2D, d: VizData, frame: number, layer: 'all' | 'bg' | 'fg' = 'all') => {
   const {fps, layout: L, timeline: TL} = d;
   const t = frame / fps;
   const W = d.width;
@@ -71,17 +73,22 @@ export const drawFrame = (ctx: CanvasRenderingContext2D, d: VizData, frame: numb
 
   // ── 1. fond
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = COLORS.bg;
-  ctx.fillRect(0, 0, W, H);
   const cx = L.cx * S;
   const cy = L.cy * S;
-  const ambient = ctx.createRadialGradient(cx, cy, 0, cx, cy, 980 * S);
-  ambient.addColorStop(0, rgba(accent, 0.035 + 0.03 * level));
-  ambient.addColorStop(0.55, rgba(accent, 0.012));
-  ambient.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = ambient;
-  ctx.fillRect(0, 0, W, H);
-  drawSky(ctx, W, H, t, accent, 1337, clamp01(0.5 * level + 0.6 * rh.beat), flash);
+  if (layer === 'fg') {
+    ctx.clearRect(0, 0, W, H);
+  } else {
+    ctx.fillStyle = COLORS.bg;
+    ctx.fillRect(0, 0, W, H);
+    const ambient = ctx.createRadialGradient(cx, cy, 0, cx, cy, 980 * S);
+    ambient.addColorStop(0, rgba(accent, 0.035 + 0.03 * level));
+    ambient.addColorStop(0.55, rgba(accent, 0.012));
+    ambient.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = ambient;
+    ctx.fillRect(0, 0, W, H);
+    drawSky(ctx, W, H, t, accent, 1337, clamp01(0.5 * level + 0.6 * rh.beat), flash);
+    if (layer === 'bg') return;
+  }
   if (flash > 0.002) {
     ctx.fillStyle = rgba(mix(accentLight, [200, 200, 200], 0.5), 0.16 * flash);
     ctx.fillRect(0, 0, W, H);

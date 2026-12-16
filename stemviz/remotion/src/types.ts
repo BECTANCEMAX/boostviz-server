@@ -27,6 +27,7 @@ export type VizData = {
   ballColor?: string;
   cta: {text: string; sub: string; delay?: number | null; pulse?: boolean};
   badge?: string | null;
+  bg?: {src: string; opacity: number} | null;
   layout: {
     cx: number;
     cy: number;

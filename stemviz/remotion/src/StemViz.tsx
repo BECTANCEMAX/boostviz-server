@@ -6,6 +6,7 @@ import {
   AbsoluteFill,
   Html5Audio,
   Img,
+  OffthreadVideo,
   continueRender,
   delayRender,
   interpolate,
@@ -46,14 +47,32 @@ const useVizData = (jobProp: string) => {
   return data;
 };
 
-const Canvas: React.FC<{data: VizData}> = ({data}) => {
+const Canvas: React.FC<{data: VizData; layer?: 'all' | 'bg' | 'fg'}> = ({data, layer = 'all'}) => {
   const frame = useCurrentFrame();
   const ref = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
-    const ctx = ref.current?.getContext('2d', {alpha: false});
-    if (ctx) drawFrame(ctx, data, frame);
-  }, [data, frame]);
+    const ctx = ref.current?.getContext('2d', {alpha: layer === 'fg'});
+    if (ctx) drawFrame(ctx, data, frame, layer);
+  }, [data, frame, layer]);
   return <canvas ref={ref} width={data.width} height={data.height} style={{position: 'absolute', inset: 0}} />;
+};
+
+// Clip vidéo en fond, en transparence, entre le ciel et les anneaux ; s'efface avant la lune
+const BgClip: React.FC<{data: VizData}> = ({data}) => {
+  const frame = useCurrentFrame();
+  const {fps} = useVideoConfig();
+  const bg = data.bg!;
+  const rh = rhythmAt(data, frame);
+  const fadeIn = interpolate(frame, [0, 0.6 * fps], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+  // un peu plus présent au son complet, respire légèrement sur la grosse caisse
+  const full = frame >= data.timeline.transitionFrames[4] ? 1 : 0;
+  const op = bg.opacity * fadeIn * (1 + 0.25 * full) * (1 + 0.15 * rh.kick);
+  const mask = 'linear-gradient(to bottom, rgba(0,0,0,0.55) 0%, black 14%, black 62%, transparent 80%)';
+  return (
+    <AbsoluteFill style={{opacity: Math.min(1, op), mixBlendMode: 'screen', WebkitMaskImage: mask, maskImage: mask}}>
+      <OffthreadVideo src={staticFile(`jobs/${data.job}/${bg.src}`)} muted style={{width: '100%', height: '100%', objectFit: 'cover'}} />
+    </AbsoluteFill>
+  );
 };
 
 const Titles: React.FC<{data: VizData}> = ({data}) => {
@@ -391,7 +410,15 @@ export const StemViz: React.FC<Props> = ({job}) => {
   return (
     <AbsoluteFill style={{backgroundColor: COLORS.bg}}>
       <Html5Audio src={staticFile(`jobs/${data.job}/audio.wav`)} />
-      <Canvas data={data} />
+      {data.bg ? (
+        <>
+          <Canvas data={data} layer="bg" />
+          <BgClip data={data} />
+          <Canvas data={data} layer="fg" />
+        </>
+      ) : (
+        <Canvas data={data} />
+      )}
       <Titles data={data} />
       <Badge data={data} />
       {data.cover ? <Cover data={data} /> : <SongName data={data} />}

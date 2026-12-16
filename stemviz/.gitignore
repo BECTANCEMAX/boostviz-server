@@ -9,3 +9,5 @@ remotion/public/jobs/
 remotion/out/
 __pycache__/
 .venv/
+clips/*
+!clips/.gitkeep

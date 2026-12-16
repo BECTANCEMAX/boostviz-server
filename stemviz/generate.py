@@ -26,7 +26,7 @@ import soundfile as sf
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from pipeline import analysis, features, mixing, physics, separation, songinfo, cover, palette, breaker  # noqa: E402
+from pipeline import analysis, features, mixing, physics, separation, songinfo, cover, palette, breaker, bgclip  # noqa: E402
 from pipeline.config import load_config  # noqa: E402
 
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".webm", ".mp4"}
@@ -215,6 +215,19 @@ def process(src: Path, cfg: dict, args) -> Path:
     data["ballColor"] = ball
     print(f"  · couleurs : balle {ball} · visualiseur {data['palette'] or 'couleur des effets'}")
     data["coverShape"] = cfg["cover_shape"]
+    data["bg"] = None
+    if not cfg.get("bg_video"):
+        # clip déposé dans clips/ avec le même nom que la musique → utilisé automatiquement
+        for ext in (".mp4", ".mov", ".mkv", ".webm"):
+            if (ROOT / "clips" / (src.stem + ext)).exists():
+                cfg = dict(cfg, bg_video=str(ROOT / "clips" / (src.stem + ext)))
+                break
+    if cfg.get("bg_video"):
+        vid = Path(cfg["bg_video"])
+        off = bgclip.audio_offset(vid, wav)
+        bgclip.prepare(vid, pub / "bg.mp4", tl.start + off, n_frames / fps + 0.5, cfg["width"], cfg["height"])
+        data["bg"] = {"src": "bg.mp4", "opacity": float(cfg.get("bg_opacity") or 0.32)}
+        print(f"  · clip en fond : {vid.name} (décalage {off:+.2f}s)")
     (REMOTION / "public" / "jobs" / "latest.json").write_text(json.dumps({"job": job}), encoding="utf-8")
     with open(pub / "data.json", "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
@@ -328,6 +341,8 @@ def main():
     ap.add_argument("--cta-sub", help="sous-texte de l'appel à l'action")
     ap.add_argument("--cta-delay", type=float, help="délai d'apparition du texte après le drop (s)")
     ap.add_argument("--cta-pulse", action="store_true", help="le texte pulse sur le rythme")
+    ap.add_argument("--bg-video", help="clip vidéo à afficher en transparence en fond")
+    ap.add_argument("--bg-opacity", type=float, help="opacité du clip en fond (défaut 0.32)")
     ap.add_argument("--badge", help='petite étiquette en haut, ex. "SON 1 / 2"')
     ap.add_argument("--post-drop", type=float, help="durée minimale du son complet (s)")
     ap.add_argument("--cover", help="image de pochette à afficher au son complet")
@@ -355,6 +370,10 @@ def main():
                    ("badge", args.badge)):
         if v_ is not None:
             cfg[k_] = v_
+    if args.bg_video:
+        cfg["bg_video"] = args.bg_video
+    if args.bg_opacity is not None:
+        cfg["bg_opacity"] = args.bg_opacity
     if args.cta_pulse:
         cfg["cta_pulse"] = True
     if args.pre_drop:
