@@ -11,3 +11,6 @@ __pycache__/
 .venv/
 clips/*
 !clips/.gitkeep
+live_cache/
+library/*
+!library/.gitkeep

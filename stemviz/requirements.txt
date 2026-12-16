@@ -9,3 +9,9 @@ numpy>=1.26
 scipy>=1.11
 pyyaml>=6.0
 pyloudnorm>=0.1.1
+# mode LIVE
+fastapi>=0.110
+uvicorn[standard]>=0.29
+websockets>=12
+psutil>=5.9
+python-multipart>=0.0.9

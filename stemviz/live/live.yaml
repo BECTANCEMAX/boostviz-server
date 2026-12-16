@@ -1,0 +1,52 @@
+# ─────────────────────────────────────────────────────────────
+#  StemViz LIVE — configuration (modifiable aussi depuis l'admin)
+# ─────────────────────────────────────────────────────────────
+host: 127.0.0.1          # 0.0.0.0 pour accéder depuis un autre appareil du réseau
+port: 8765
+admin_token: ""          # si renseigné : http://…/admin?token=XXX
+
+# Bibliothèque de morceaux AUTORISÉS (seuls ces fichiers peuvent être joués)
+library_dirs: ["library", "input"]
+cache_dir: "live_cache"  # cache permanent des morceaux préparés
+
+# Durée des extraits (secondes)
+excerpt:
+  pre_drop: 21           # montée 0/5 → 4/5
+  post_drop: 10          # son complet
+  target: 32
+
+intro_seconds: 2.5       # carton « PROCHAIN SON » entre deux morceaux
+volume: 0.9
+
+# Playlist de secours quand personne ne demande rien
+fallback:
+  enabled: true
+  tracks: []             # vide = toute la bibliothèque (déjà préparée en priorité)
+  prepare_ahead: 3       # nb de morceaux de secours préparés à l'avance
+
+# Anti-spam / règles
+limits:
+  max_queue: 25
+  per_user_pending: 2      # demandes en attente max par spectateur
+  user_cooldown_s: 20      # délai entre deux !son d'un même spectateur
+  msg_burst: 5             # messages max…
+  msg_window_s: 10         # …par fenêtre (au-delà : ignorés)
+  replay_block_min: 20     # un morceau joué il y a moins de N min ne peut pas être redemandé
+
+# Vote !next
+vote:
+  min_votes: 3
+  ratio: 0.3               # ou 30 % des spectateurs actifs (5 dernières minutes), le plus grand des deux
+
+# Intégration chat
+tikfinity:
+  enabled: false
+  url: "ws://localhost:21213/"
+
+# Visuel (appliqué en direct, sans retraitement)
+visual:
+  accent_color: "#E9B8AE"
+  ball_color: auto         # auto = couleur de la pochette
+  beat_effects: 1.0
+  show_lyrics: true
+  show_commands: true

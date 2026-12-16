@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StemViz LIVE — admin</title>
+<link rel="stylesheet" href="/web/admin.css">
+</head>
+<body>
+<header>
+  <h1>StemViz <span>LIVE</span> · admin</h1>
+  <div id="conn" class="badge">…</div>
+  <a href="/overlay" target="_blank" class="btn ghost">Ouvrir l'overlay</a>
+</header>
+<main>
+  <section class="card" id="c-now">
+    <h2>Lecture</h2>
+    <div id="nowInfo" class="now"></div>
+    <div class="bar"><div id="nowFill"></div></div>
+    <div class="row">
+      <button data-act="pause">Pause</button><button data-act="resume">Reprendre</button>
+      <button data-act="skip" class="warn">Passer</button>
+    </div>
+    <label>Volume <input type="range" id="volume" min="0" max="1" step="0.01"><output id="volOut"></output></label>
+  </section>
+
+  <section class="card" id="c-queue">
+    <h2>File d'attente <small id="qCount"></small></h2>
+    <ol id="queue"></ol>
+    <div class="row"><input id="addQuery" placeholder="Ajouter : titre ou artiste"><button id="addBtn">Ajouter</button></div>
+  </section>
+
+  <section class="card" id="c-sim">
+    <h2>Simulateur de commentaires</h2>
+    <div class="row"><input id="simUser" value="spectateur_test" style="max-width:180px"><input id="simText" placeholder="!son pétunias werenoi"><button id="simSend">Envoyer</button></div>
+    <div class="row chips">
+      <button data-sim="!help">!help</button><button data-sim="!file">!file</button><button data-sim="!next">!next</button>
+      <button id="simLikes">+50 likes</button><button id="simRandom">5 demandes aléatoires</button>
+    </div>
+    <div class="row"><label><input type="checkbox" id="bots"> Spectateurs virtuels</label>
+      <label>messages / min <input type="number" id="botRate" value="20" min="1" max="600" style="width:80px"></label></div>
+    <div id="chatlog" class="log"></div>
+  </section>
+
+  <section class="card" id="c-settings">
+    <h2>Réglages</h2>
+    <div class="grid2">
+      <label>Montée (s) <input type="number" id="preDrop" min="8" max="60" step="1"></label>
+      <label>Son complet (s) <input type="number" id="postDrop" min="4" max="60" step="1"></label>
+      <label>Couleur des effets <input type="color" id="accent"></label>
+      <label>Couleur balle <input type="text" id="ball" placeholder="auto ou #4DF3FF"></label>
+      <label>Effets rythmiques <input type="range" id="beatFx" min="0" max="1.5" step="0.05"></label>
+      <label>Intro entre sons (s) <input type="number" id="intro" min="0" max="8" step="0.5"></label>
+      <label><input type="checkbox" id="lyrics"> Paroles</label>
+      <label><input type="checkbox" id="cmds"> Panneau commandes</label>
+      <label><input type="checkbox" id="fallback"> Playlist de secours</label>
+      <label>Max en file <input type="number" id="maxQueue" min="1" max="200"></label>
+      <label>Demandes / spectateur <input type="number" id="perUser" min="1" max="10"></label>
+      <label>Délai entre demandes (s) <input type="number" id="cooldown" min="0" max="600"></label>
+      <label>Votes !next min <input type="number" id="minVotes" min="1" max="100"></label>
+    </div>
+    <h3>TikFinity</h3>
+    <div class="row"><label><input type="checkbox" id="tikOn"> Activer</label><input id="tikUrl" style="max-width:260px"><span id="tikStatus" class="muted"></span></div>
+    <div class="row"><button id="saveSettings" class="primary">Enregistrer</button><span class="muted" id="saveMsg"></span></div>
+    <p class="muted small">Changer la durée des extraits crée de nouveaux paquets (les pistes séparées restent en cache).</p>
+  </section>
+
+  <section class="card wide" id="c-lib">
+    <h2>Bibliothèque <small id="libCount"></small></h2>
+    <div class="row"><input id="libSearch" placeholder="Rechercher…"><button id="libScan">Rescanner</button>
+      <label class="btn ghost">Importer (mp3, wav, lrc)<input type="file" id="upload" multiple hidden></label></div>
+    <table><thead><tr><th>Morceau</th><th>Durée</th><th>Statut</th><th>Paroles</th><th></th></tr></thead><tbody id="lib"></tbody></table>
+  </section>
+
+  <section class="card" id="c-perf">
+    <h2>Performances</h2>
+    <div id="perf" class="perf"></div>
+    <div id="prepInfo" class="muted small"></div>
+    <div class="row"><button data-act="restart_worker">Redémarrer le préparateur</button></div>
+  </section>
+
+  <section class="card" id="c-err">
+    <h2>Erreurs</h2>
+    <div id="errors" class="log"></div>
+  </section>
+</main>
+<script src="/web/admin.js"></script>
+</body>
+</html>

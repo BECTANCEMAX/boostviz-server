@@ -118,42 +118,12 @@ def render(job: str, out_mp4: Path, cfg: dict, n_frames: int, comp: str = "StemV
     print(f"  ✓ rendu en {time.time() - t0:.0f}s ({n_frames / max(time.time() - t0, 1):.1f} img/s)")
 
 
-def process(src: Path, cfg: dict, args) -> Path:
-    breaker_mode = cfg.get("template") == "breaker"
-    job = slugify(src.stem) + ("-breaker" if breaker_mode else "")
-    work = ROOT / "work" / job
-    work.mkdir(parents=True, exist_ok=True)
-    pub = REMOTION / "public" / "jobs" / job
+def build_stems_job(src: Path, cfg: dict, job: str, pub: Path, full, sr: int, duration: float,
+                    stems: dict, fps: int, wav: Path):
+    """Template 1 : analyse, mixage progressif, données audio-réactives, physique, pochette.
+    Écrit audio.wav (+ cover.png, bg.mp4) dans `pub` et retourne (data, n_frames, timeline).
+    Partagé par le générateur vidéo et le mode LIVE."""
     pub.mkdir(parents=True, exist_ok=True)
-    out_mp4 = ROOT / "output" / f"{job}.mp4"
-    fps = int(cfg["fps"])
-    t_all = time.time()
-    if cfg["show_song_name"]:
-        info = songinfo.song_info(src, cfg.get("song_name"))
-        print(f"  nom affiché : {info['artist']} — {info['title']}")
-    print(f"\n════════ {src.name} → output/{out_mp4.name} ════════")
-
-    step("Décodage audio")
-    wav = work / "source.wav"
-    decode(src, wav)
-    full, sr = sf.read(wav, dtype="float32", always_2d=True)
-    full = full.T
-    duration = full.shape[1] / sr
-    print(f"  ✓ {duration:.1f}s, {sr} Hz")
-
-    step("Séparation des instruments (Demucs)")
-    repo = Path(os.environ["STEMVIZ_DEMUCS_REPO"]) if os.environ.get("STEMVIZ_DEMUCS_REPO") else \
-        (ROOT / "models" if (ROOT / "models").exists() else None)
-    # pistes séparées partagées entre les deux templates
-    stems = separation.separate(full, sr, ROOT / "work" / slugify(src.stem) / "stems",
-                                cfg["demucs_model"], cfg["device"], repo)
-    stems, moved = separation.fix_808(stems, sr)
-    if moved:
-        print("  · basse quasi vide : la 808 (graves de la batterie) est basculée dans la basse")
-
-    if breaker_mode:
-        return process_breaker(src, cfg, args, job, work, pub, out_mp4, full, sr, duration, stems, fps, t_all)
-
     step("Analyse : BPM, temps forts, choix du passage")
     tl = analysis.choose_passage(cfg, duration, sr, full, stems)
     print(f"  ✓ {tl.tempo:.1f} BPM · mesure {tl.bar:.2f}s · passage {tl.start:.2f}s → {tl.end:.2f}s"
@@ -228,6 +198,46 @@ def process(src: Path, cfg: dict, args) -> Path:
         bgclip.prepare(vid, pub / "bg.mp4", tl.start + off, n_frames / fps + 0.5, cfg["width"], cfg["height"])
         data["bg"] = {"src": "bg.mp4", "opacity": float(cfg.get("bg_opacity") or 0.32)}
         print(f"  · clip en fond : {vid.name} (décalage {off:+.2f}s)")
+    return data, n_frames, tl
+
+
+def process(src: Path, cfg: dict, args) -> Path:
+    breaker_mode = cfg.get("template") == "breaker"
+    job = slugify(src.stem) + ("-breaker" if breaker_mode else "")
+    work = ROOT / "work" / job
+    work.mkdir(parents=True, exist_ok=True)
+    pub = REMOTION / "public" / "jobs" / job
+    pub.mkdir(parents=True, exist_ok=True)
+    out_mp4 = ROOT / "output" / f"{job}.mp4"
+    fps = int(cfg["fps"])
+    t_all = time.time()
+    if cfg["show_song_name"]:
+        info = songinfo.song_info(src, cfg.get("song_name"))
+        print(f"  nom affiché : {info['artist']} — {info['title']}")
+    print(f"\n════════ {src.name} → output/{out_mp4.name} ════════")
+
+    step("Décodage audio")
+    wav = work / "source.wav"
+    decode(src, wav)
+    full, sr = sf.read(wav, dtype="float32", always_2d=True)
+    full = full.T
+    duration = full.shape[1] / sr
+    print(f"  ✓ {duration:.1f}s, {sr} Hz")
+
+    step("Séparation des instruments (Demucs)")
+    repo = Path(os.environ["STEMVIZ_DEMUCS_REPO"]) if os.environ.get("STEMVIZ_DEMUCS_REPO") else \
+        (ROOT / "models" if (ROOT / "models").exists() else None)
+    # pistes séparées partagées entre les deux templates
+    stems = separation.separate(full, sr, ROOT / "work" / slugify(src.stem) / "stems",
+                                cfg["demucs_model"], cfg["device"], repo)
+    stems, moved = separation.fix_808(stems, sr)
+    if moved:
+        print("  · basse quasi vide : la 808 (graves de la batterie) est basculée dans la basse")
+
+    if breaker_mode:
+        return process_breaker(src, cfg, args, job, work, pub, out_mp4, full, sr, duration, stems, fps, t_all)
+
+    data, n_frames, tl = build_stems_job(src, cfg, job, pub, full, sr, duration, stems, fps, wav)
     (REMOTION / "public" / "jobs" / "latest.json").write_text(json.dumps({"job": job}), encoding="utf-8")
     with open(pub / "data.json", "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))

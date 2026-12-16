@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "ES2020", "module": "ESNext", "moduleResolution": "bundler", "strict": true,
+    "skipLibCheck": true, "noEmit": true, "lib": ["DOM", "ES2021"], "jsx": "react-jsx",
+    "typeRoots": ["../../remotion/node_modules/@types"], "baseUrl": ".",
+    "paths": {"remotion": ["src/shim-remotion.ts"]}
+  },
+  "include": ["src/*.ts", "src/*.d.ts"]
+}

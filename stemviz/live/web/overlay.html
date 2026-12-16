@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StemViz LIVE — overlay</title>
+<link rel="stylesheet" href="/web/overlay.css">
+</head>
+<body>
+<div id="stage">
+  <canvas id="bg" width="1080" height="1920"></canvas>
+  <video id="clip" muted playsinline preload="auto"></video>
+  <canvas id="fg" width="1080" height="1920"></canvas>
+
+  <!-- titres d'étape (comme les vidéos) -->
+  <div id="stageTitle" class="stage-title"></div>
+  <div id="stageCounter" class="stage-counter"></div>
+
+  <!-- pochette + nom au son complet -->
+  <div id="cover"><div class="img"><img id="coverImg" alt=""></div><div id="coverArtist"></div><div id="coverTitle"></div></div>
+
+  <!-- en-tête du live -->
+  <header id="hud-top">
+    <div class="live-pill"><span class="dot"></span>EN DIRECT</div>
+    <div class="stats">
+      <div><b id="statRequests">0</b><span>demandes</span></div>
+      <div><b id="statQueue">0</b><span>en file</span></div>
+      <div class="likes"><b id="statLikes">0</b><span>likes</span></div>
+    </div>
+  </header>
+  <section id="nowplaying">
+    <div class="np-by" id="npBy"></div>
+    <div class="np-title"><span id="npTitle"></span><span class="sep">·</span><span id="npArtist"></span></div>
+    <div class="np-bar"><div id="npFill"></div></div>
+    <div class="np-time" id="npTime"></div>
+  </section>
+
+  <div id="lyric"></div>
+  <div id="toasts"></div>
+
+  <!-- bas : file d'attente + commandes -->
+  <section id="queue" class="panel">
+    <h3>À SUIVRE</h3>
+    <ol id="queueList"></ol>
+  </section>
+  <section id="commands" class="panel">
+    <h3>COMMANDES</h3>
+    <ul>
+      <li><code>!son</code> titre artiste</li>
+      <li><code>!file</code> voir la file</li>
+      <li><code>!next</code> vote pour passer <em id="voteBox"></em></li>
+      <li><code>!help</code> aide</li>
+    </ul>
+  </section>
+
+  <!-- carton « prochain son » -->
+  <div id="intro"><div class="box"><div class="kicker">PROCHAIN SON</div><div id="introTitle"></div><div id="introArtist"></div><div id="introBy"></div></div></div>
+  <!-- écran d'attente -->
+  <div id="idle"><div class="big">TAPE <code>!son</code></div><div class="sub">+ titre + artiste dans le chat</div><div id="idleCount"></div></div>
+
+  <div id="offline">connexion au serveur…</div>
+  <div id="fps"></div>
+</div>
+<button id="unlock">Cliquer pour activer le son</button>
+<script src="/web/overlay.js"></script>
+</body>
+</html>
