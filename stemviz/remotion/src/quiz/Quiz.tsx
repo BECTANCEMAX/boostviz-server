@@ -168,7 +168,7 @@ const Viz: React.FC<{d: QuizData}> = ({d}) => {
     ctx.arc(0, 0, 470 * S, 0, TAU);
     ctx.fill();
 
-    // anneaux décoratifs + particules en orbite (vitesse = énergie)
+    // anneaux décoratifs
     const rings = [282, 322, 362];
     rings.forEach((R, k) => {
       ctx.strokeStyle = rgba(mix(col, [255, 255, 255], 0.5), 0.1 + 0.05 * k + 0.12 * level);
@@ -176,20 +176,6 @@ const Viz: React.FC<{d: QuizData}> = ({d}) => {
       ctx.beginPath();
       ctx.arc(0, 0, R * S, 0, TAU);
       ctx.stroke();
-      const nDots = 3 + k;
-      for (let j = 0; j < nDots; j++) {
-        const a = (k % 2 ? -1 : 1) * t * (0.6 + 0.25 * k + 0.8 * level) + (j / nDots) * TAU + k;
-        const x = Math.cos(a) * R * S;
-        const y = Math.sin(a) * R * S;
-        const g = ctx.createRadialGradient(x, y, 0, x, y, 16 * S);
-        g.addColorStop(0, rgba([255, 255, 255], 0.95));
-        g.addColorStop(0.25, rgba(col, 0.8));
-        g.addColorStop(1, rgba(col, 0));
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(x, y, 16 * S * (1 + 0.5 * kick), 0, TAU);
-        ctx.fill();
-      }
     });
 
     // barres radiales (spectre en miroir)
