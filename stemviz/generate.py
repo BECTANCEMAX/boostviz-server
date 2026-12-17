@@ -119,7 +119,7 @@ def render(job: str, out_mp4: Path, cfg: dict, n_frames: int, comp: str = "StemV
 
 
 def build_stems_job(src: Path, cfg: dict, job: str, pub: Path, full, sr: int, duration: float,
-                    stems: dict, fps: int, wav: Path):
+                    stems: dict, fps: int, wav: Path, time_offset: float = 0.0):
     """Template 1 : analyse, mixage progressif, données audio-réactives, physique, pochette.
     Écrit audio.wav (+ cover.png, bg.mp4) dans `pub` et retourne (data, n_frames, timeline).
     Partagé par le générateur vidéo et le mode LIVE."""
@@ -195,7 +195,9 @@ def build_stems_job(src: Path, cfg: dict, job: str, pub: Path, full, sr: int, du
     if cfg.get("bg_video"):
         vid = Path(cfg["bg_video"])
         off = bgclip.audio_offset(vid, wav)
-        bgclip.prepare(vid, pub / "bg.mp4", tl.start + off, n_frames / fps + 0.5, cfg["width"], cfg["height"])
+        # time_offset : quand seul un extrait du morceau a été traité (mode LIVE), position de l'extrait
+        bgclip.prepare(vid, pub / "bg.mp4", time_offset + tl.start + off, n_frames / fps + 0.5,
+                       cfg["width"], cfg["height"])
         data["bg"] = {"src": "bg.mp4", "opacity": float(cfg.get("bg_opacity") or 0.32)}
         print(f"  · clip en fond : {vid.name} (décalage {off:+.2f}s)")
     return data, n_frames, tl

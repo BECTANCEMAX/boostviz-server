@@ -62,6 +62,34 @@ extraits, couleurs, effets rythmiques, paroles, limites anti-spam, votes, TikFin
 (envoyer un message en tant que n'importe qui, likes, demandes aléatoires, **spectateurs virtuels**
 en continu) · erreurs · performances (FPS overlay, CPU, RAM, GPU/VRAM via nvidia-smi).
 
+## Recherche en ligne automatique
+
+Quand un `!son` n'est pas dans la bibliothèque, le serveur cherche **tout seul en ligne** :
+
+| Étape | Service | Rôle | Limites |
+|---|---|---|---|
+| Identification | **Deezer** API (sans clé) | titre, artiste, durée, popularité, pochette, lien | quota ~50 req / 5 s ; extraits 30 s non utilisés (prévisualisation seulement) |
+| | **iTunes Search** (sans clé) | confirmation, lien d'achat | ~20 req / min |
+| | **MusicBrainz** (sans clé) | ISRC, type de sortie | 1 req / s, User-Agent obligatoire |
+| Audio autorisé | **Audius** (sans clé) | fichier **uniquement si l'artiste a activé le téléchargement** | crédit de l'artiste ; Open Music License / API Terms |
+| | **Jamendo** (clé gratuite) | CC BY / BY-SA téléchargeables | API gratuite = non commercial ; live monétisé → licence Jamendo — **désactivé par défaut** |
+
+**Jamais utilisés pour l'audio** : YouTube, Spotify, Deezer, Apple Music, convertisseurs « YouTube → MP3 »
+(interdit par leurs conditions et sans droit de diffusion).
+
+Choix de la bonne version : ressemblance titre/artiste (tolère fautes et ordre), surnoms (`online.aliases`),
+consensus entre catalogues, popularité, **pénalité remix / live / sped up / slowed / instrumental…**
+sauf si le spectateur les demande. Un son trouvé est téléchargé dans `library/auto/` avec une fiche de
+provenance `.json` (source, licence, page), sa pochette, puis préparé et mis en file au nom du spectateur :
+**la bibliothèque se construit toute seule avec les demandes**. Sinon : souhait identifié (fusionné si
+plusieurs spectateurs demandent le même son), servi automatiquement dès que tu ajoutes le fichier.
+
+## Séparation : vitesse et qualité
+
+* seul l'**extrait joué** passe dans Demucs (`separation.excerpt_only`, ≈ 3,4× plus rapide) ;
+* modèle gardé en mémoire, `cudnn.benchmark`, TF32 et **FP16** (Tensor Cores) sur carte NVIDIA ;
+* benchmark sur ta machine : `python -m live.bench_separation --device cuda --precision fp32 fp16`.
+
 ## Ajouter des sons sans rien cliquer (dossier surveillé)
 
 Dépose des fichiers dans `library/` (ou `clips/` pour les clips) **même pendant le live** : ils sont

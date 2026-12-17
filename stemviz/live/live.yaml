@@ -6,7 +6,7 @@ port: 8765
 admin_token: ""          # si renseigné : http://…/admin?token=XXX
 
 # Bibliothèque de morceaux AUTORISÉS (seuls ces fichiers peuvent être joués)
-library_dirs: ["library", "input"]
+library_dirs: ["library", "library/auto", "input"]   # library/auto = sons récupérés automatiquement
 cache_dir: "live_cache"  # cache permanent des morceaux préparés
 
 # Durée des extraits (secondes)
@@ -14,6 +14,13 @@ excerpt:
   pre_drop: 21           # montée 0/5 → 4/5
   post_drop: 10          # son complet
   target: 32
+
+# Séparation des instruments (voir python -m live.bench_separation pour choisir)
+separation:
+  model: htdemucs          # htdemucs (rapide, recommandé) | htdemucs_ft (+qualité, ~4× plus lent) | hdemucs_mmi
+  excerpt_only: true       # n'envoie dans Demucs que l'extrait joué (≈3× plus rapide)
+  precision: fp16          # fp16 sur carte NVIDIA (Tensor Cores) ; fp32 si artefacts
+  overlap: 0.25
 
 intro_seconds: 2.5       # carton « PROCHAIN SON » entre deux morceaux
 volume: 0.9
@@ -23,6 +30,24 @@ fallback:
   enabled: true
   tracks: []             # vide = toute la bibliothèque (déjà préparée en priorité)
   prepare_ahead: 3       # nb de morceaux de secours préparés à l'avance
+
+# Recherche en ligne quand un son n'est pas dans la bibliothèque
+online:
+  enabled: true
+  catalogs: [deezer, itunes, musicbrainz]   # identification (métadonnées uniquement)
+  min_confidence: 0.55
+  max_download_mb: 40
+  aliases:                                   # surnoms → vrais noms (modifiable dans l'admin)
+    nono: Werenoi
+    werenoï: Werenoi
+  sources:                                   # fichiers audio AUTORISÉS uniquement
+    audius:
+      enabled: true                          # seulement les morceaux rendus téléchargeables par l'artiste
+    jamendo:
+      enabled: false                         # usage commercial (live monétisé) = licence Jamendo requise
+      client_id: ""
+      non_commercial_only: false
+  endpoints: {}                              # (tests) URL de remplacement des API
 
 # Anti-spam / règles
 limits:

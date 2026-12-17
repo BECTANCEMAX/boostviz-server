@@ -125,7 +125,8 @@ class LiveLogic:
         if not track:
             if source == "chat":
                 self.note_missing(user, nickname, query)
-                return Result(False, "missing", f"@{user} « {query[:40]} » pas encore dispo — ajouté aux souhaits")
+                return Result(False, "missing", f"@{user} « {query[:40]} » pas encore dispo — ajouté aux souhaits",
+                              data={"query": query, "user": user, "nickname": nickname})
             return Result(False, "error", f"« {query[:40]} » n'est pas dans la bibliothèque")
         if not track.get("enabled", True):
             return Result(False, "error", f"@{user} ce morceau n'est pas disponible")

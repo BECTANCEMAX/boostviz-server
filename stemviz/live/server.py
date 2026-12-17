@@ -23,6 +23,7 @@ from .config import LIVE_DIR, ROOT, LiveConfig
 from .library import Library
 from .logic import HELP_TEXT, LiveLogic, QueueItem
 from .prep import Preparer, package_dir, package_key, package_ready
+from .online.resolver import Resolver
 from .tikfinity import TikFinityClient
 
 WEB = LIVE_DIR / "web"
@@ -67,8 +68,11 @@ class LiveServer:
     # ── réglages d'extrait → clé de cache
     def params(self) -> dict:
         ex = self.cfg.get("excerpt") or {}
+        sep = self.cfg.get("separation") or {}
         return {"pre_drop": float(ex.get("pre_drop", 21)), "post_drop": float(ex.get("post_drop", 10)),
-                "target": float(ex.get("target", 32)), "seed": 7}
+                "target": float(ex.get("target", 32)), "seed": 7,
+                "separation": {"model": sep.get("model", "htdemucs"), "excerpt_only": bool(sep.get("excerpt_only", True)),
+                               "precision": sep.get("precision", "fp16"), "overlap": float(sep.get("overlap", 0.25))}}
 
     def key(self) -> str:
         return package_key(self.params())
@@ -94,6 +98,14 @@ class LiveServer:
         n = await asyncio.to_thread(self.library.scan)
         log.info("bibliothèque : %d morceaux autorisés", n)
         self.prep = Preparer(ROOT, self.cfg.cache_dir)
+        self.resolver = Resolver(self.cfg.get, self.library, self.cfg.library_dirs()[0],
+                                 self.cfg.cache_dir / "resolve_cache.json")
+        wl = self.cfg.cache_dir / "wishlist.json"
+        if wl.exists():
+            try:
+                self.logic.missing = json.loads(wl.read_text(encoding="utf-8"))
+            except Exception:
+                pass
         if self.cfg.get("tikfinity", "enabled"):
             self.start_tikfinity()
         asyncio.create_task(self.loop())
@@ -127,7 +139,10 @@ class LiveServer:
         if new:
             log.info("bibliothèque : %d nouveau(x) son(s) → %s", len(new), ", ".join(t["title"] for t in new))
             self.toast(f"{len(new)} nouveau(x) son(s) dans la bibliothèque", "ok")
-        for r in self.logic.fulfill_missing():
+        done = self.logic.fulfill_missing()
+        if done:
+            self._save_wishlist()
+        for r in done:
             if r.item:
                 self._req(self.library.get(r.item.track_id), priority=True)
                 self.toast(r.text, "ok")
@@ -300,6 +315,11 @@ class LiveServer:
         res = self.logic.handle_chat(user, nickname, text)
         if res.kind == "ignored":
             return {"ok": False, "kind": "ignored"}
+        if res.kind == "missing" and self.cfg.get("online", "enabled"):
+            asyncio.create_task(self.resolve_request(res.data["user"], res.data["nickname"], res.data["query"]))
+            self.toast(f"@{user} recherche de « {res.data['query'][:40]} »…", "info")
+            self._dirty = True
+            return {"ok": False, "kind": "searching", "text": "recherche en ligne"}
         if res.kind == "skip":
             self.toast(res.text, "info")
             await self.play_next("vote")
@@ -309,6 +329,56 @@ class LiveServer:
             self._req(self.library.get(res.item.track_id), priority=len(self.logic.queue) == 1)
         self._dirty = True
         return {"ok": res.ok, "kind": res.kind, "text": res.text}
+
+    async def resolve_request(self, user: str, nickname: str, query: str):
+        """Son absent de la bibliothèque : identification en ligne, puis audio autorisé si possible."""
+        from .library import norm
+
+        key = norm(query)[:80]
+        try:
+            r = await self.resolver.resolve(query)
+        except Exception as e:  # ne doit jamais casser le live
+            log.exception("résolution « %s »", query)
+            r = None
+            self.toast(f"@{user} recherche impossible ({type(e).__name__})", "error")
+        entry = self.logic.missing.get(key)
+        if r and r.status in ("local", "fetched") and r.track_id:
+            self.logic.missing.pop(key, None)
+            res = self.logic.request(user, nickname, query, source="wish", track_id=r.track_id)
+            if res.item:
+                self._req(self.library.get(res.item.track_id), priority=len(self.logic.queue) == 1)
+                how = "trouvé en ligne (" + r.audio["provider"] + ")" if r.status == "fetched" else "trouvé"
+                self.toast(f"@{user} {res.item.title} ({res.item.artist}) {how} · position {len(self.logic.queue)}", "ok")
+            else:
+                self.toast(res.text, "error")
+        elif r and r.status == "wishlist" and entry is not None:
+            idt = r.identified or {}
+            entry.update(identified=idt, query=f"{idt.get('title', '')} {idt.get('artist', '')}".strip() or query,
+                         raw=query, message=r.message)
+            # même morceau demandé avec d'autres mots → un seul souhait (spectateurs et compteur cumulés)
+            same = [k for k, e in self.logic.missing.items() if k != key and (e.get("identified") or {}).get("title") == idt.get("title")
+                    and (e.get("identified") or {}).get("artist") == idt.get("artist")]
+            for k in same:
+                other = self.logic.missing.pop(k)
+                entry["count"] += other["count"]
+                entry["users"] += [u for u in other["users"] if u[0] not in [x[0] for x in entry["users"]]]
+                entry["first"] = min(entry["first"], other["first"])
+            self.toast(f"@{user} « {idt.get('title')} » de {idt.get('artist')} identifié — pas encore dispo, ajouté aux souhaits", "info")
+        elif r and r.status == "unknown":
+            if entry is not None:
+                entry["message"] = r.message
+            self.toast(f"@{user} « {query[:40]} » introuvable", "error")
+        elif r and r.status == "error":
+            self.toast(f"@{user} recherche en ligne indisponible, ajouté aux souhaits", "error")
+        self._save_wishlist()
+        self._dirty = True
+
+    def _save_wishlist(self):
+        try:
+            (self.cfg.cache_dir / "wishlist.json").write_text(
+                json.dumps(self.logic.missing, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception:
+            pass
 
     def toast(self, text: str, kind: str = "info"):
         asyncio.create_task(self.send_all({"type": "toast", "text": text, "kind": kind}))
@@ -333,6 +403,8 @@ class LiveServer:
                       "overlays": len(self.overlays), "uptime": int(time.time() - self.started)},
             "tikfinity": self.tik_status, "excerpt": self.cfg.get("excerpt"),
             "missing": len(self.logic.missing),
+            "online": {"enabled": bool(self.cfg.get("online", "enabled")),
+                       **(self.resolver.stats if getattr(self, "resolver", None) else {})},
         }
 
     async def broadcast_state(self):

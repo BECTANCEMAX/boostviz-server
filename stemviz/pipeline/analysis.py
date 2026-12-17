@@ -202,3 +202,41 @@ def choose_passage(cfg: dict, duration: float, sr: int, mix: np.ndarray,
         downbeats=[rel(b) for b in db if start - 0.01 <= b <= end + 2],
         score=float(best_score),
     )
+
+
+def quick_window(mix: np.ndarray, sr: int, pre: float, post: float, margin: float = 8.0) -> tuple[float, float]:
+    """Estimation rapide (sans séparation) de la fenêtre utile du morceau, pour ne passer dans
+    Demucs que l'extrait nécessaire : repère le meilleur « drop » sur le son complet
+    (retour brutal des graves après une coupure + intensité qui suit), puis renvoie
+    [drop - pre - marge, drop + post + marge]."""
+    from scipy.signal import butter, sosfiltfilt
+
+    mono = mix.mean(0) if mix.ndim == 2 else mix
+    duration = len(mono) / sr
+    need = pre + post + 2 * margin
+    if duration <= need + 4:
+        return 0.0, duration
+    low = sosfiltfilt(butter(4, 150, btype="low", fs=sr, output="sos"), mono)
+    mid = sosfiltfilt(butter(2, [300, 3500], btype="band", fs=sr, output="sos"), mono)
+    lowenv, midenv, env = _env(low, sr), _env(mid, sr), _env(mono, sr)
+    tempo, beats, downbeats = beat_grid(mono, sr, low)
+    win = int(10 * ENV_RATE)
+    peak = max(np.convolve(env, np.ones(win) / win, mode="valid").max(), 1e-9)
+    mid_thr = 0.3 * np.percentile(midenv, 90)
+    best, best_s = None, -1.0
+    for d in downbeats:
+        if d - pre - margin < 0 or d + post + margin > duration:
+            continue
+        post_l = _mean(lowenv, d + 0.02, d + 2.5)
+        pre_l = _mean(lowenv, d - 3.2, d - 0.15)
+        jump = float(np.clip((post_l - pre_l) / (post_l + 1e-9), 0, 1))
+        loud = _mean(env, d, d + 10) / peak
+        # la montée doit contenir du médium (voix / mélodie) : pas d'intro vide
+        presence = _presence(midenv, d - pre, d, mid_thr)
+        s = (0.35 + jump) * loud ** 2 * (0.2 + presence) * (1 - 0.15 * d / duration)
+        if s > best_s:
+            best, best_s = d, s
+    if best is None:
+        c = duration * 0.4
+        return max(0.0, c - need / 2), min(duration, c + need / 2)
+    return max(0.0, best - pre - margin), min(duration, best + post + margin)

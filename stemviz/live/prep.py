@@ -79,9 +79,29 @@ def prepare_package(root: Path, cache_dir: Path, track: dict, params: dict, key:
     full, sr = sf.read(wav, dtype="float32", always_2d=True)
     full = full.T
     duration = full.shape[1] / sr
-    stems = separation.separate(full, sr, root / "work" / job / "stems", cfg["demucs_model"], cfg["device"], None)
+    sep = params.get("separation") or {}
+    model = sep.get("model") or cfg["demucs_model"]
+    offset = 0.0
+    full_stems = root / "work" / job / "stems"
+    if sep.get("excerpt_only", True) and not (full_stems / "vocals.wav").exists():
+        # n'envoie dans Demucs que l'extrait utile (≈ 3× plus rapide qu'un morceau entier)
+        from pipeline import analysis
+
+        a, b = analysis.quick_window(full, sr, float(params["pre_drop"]), float(params["post_drop"]) + 2)
+        offset = a
+        full = full[:, int(a * sr):int(b * sr)]
+        duration = full.shape[1] / sr
+        stem_dir = root / "work" / job / f"stems_{model}_{int(a * 10)}_{int(b * 10)}"
+        print(f"  · extrait seul : {a:.1f}s → {b:.1f}s ({duration:.0f}s envoyées à Demucs)", flush=True)
+    else:
+        stem_dir = full_stems if model == cfg["demucs_model"] else root / "work" / job / f"stems_{model}"
+    t_sep = time.time()
+    stems = separation.separate(full, sr, stem_dir, model, cfg["device"], None,
+                                precision=sep.get("precision", "fp32"), overlap=float(sep.get("overlap", 0.25)))
+    sep_s = time.time() - t_sep
     stems, _ = separation.fix_808(stems, sr)
-    data, n_frames, tl = G.build_stems_job(src, cfg, job, tmp, full, sr, duration, stems, fps, wav)
+    data, n_frames, tl = G.build_stems_job(src, cfg, job, tmp, full, sr, duration, stems, fps, wav,
+                                           time_offset=offset)
 
     # paroles synchronisées (.lrc à côté du fichier audio) → seulement la fenêtre jouée
     lyrics = []
@@ -89,7 +109,7 @@ def prepare_package(root: Path, cache_dir: Path, track: dict, params: dict, key:
         from .library import parse_lrc
 
         for t, text in parse_lrc(Path(lrc)):
-            rel = t - tl.start
+            rel = t - (offset + tl.start)
             if -10 <= rel <= (tl.end - tl.start) + 2:
                 lyrics.append([round(rel, 3), text])
     data["lyrics"] = lyrics
@@ -99,7 +119,8 @@ def prepare_package(root: Path, cache_dir: Path, track: dict, params: dict, key:
     with open(tmp / "data.json", "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
     meta = {"track_id": track["id"], "key": key, "params": params, "prepared_at": time.time(),
-            "duration": n_frames / fps, "drop": tl.drop, "start": tl.start, "tempo": tl.tempo,
+            "duration": n_frames / fps, "drop": offset + tl.drop, "start": offset + tl.start, "tempo": tl.tempo,
+            "excerpt_offset": offset, "separation_s": round(sep_s, 2), "model": model,
             "has_cover": bool(data.get("cover")), "lyrics": len(lyrics), "has_bg": bool(data.get("bg"))}
     (tmp / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     if out.exists():

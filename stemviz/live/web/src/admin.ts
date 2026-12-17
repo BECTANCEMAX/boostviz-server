@@ -228,7 +228,7 @@ const poll = async () => {
     $('#missing').innerHTML =
       miss
         .map(
-          (m: any) => `<tr><td>${esc(m.query)}</td><td>${m.count}</td><td>${m.users.map((u: any) => '@' + esc(u[0])).slice(0, 4).join(', ')}</td>
+          (m: any) => `<tr><td>${m.identified ? `<b>${esc(m.identified.title)}</b> · ${esc(m.identified.artist)}<small>${esc(m.message || '')}${m.identified.link ? ` · <a href="${esc(m.identified.link)}" target="_blank">fiche</a>` : ''}</small>` : esc(m.raw || m.query) + `<small>${esc(m.message || 'recherche…')}</small>`}</td><td>${m.count}</td><td>${m.users.map((u: any) => '@' + esc(u[0])).slice(0, 4).join(', ')}</td>
           <td><button data-unmiss="${esc(m.key)}">ignorer</button></td></tr>`,
         )
         .join('') || '<tr><td colspan="4" class="muted">Aucune pour l’instant</td></tr>';

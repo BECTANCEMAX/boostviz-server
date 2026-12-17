@@ -22,8 +22,23 @@ def pick_device(pref: str) -> str:
     return "cpu"
 
 
+_MODELS: dict = {}   # modèles gardés en mémoire (le mode LIVE en enchaîne beaucoup)
+
+
+def load_model(model_name: str, repo: Path | None = None):
+    from demucs.pretrained import get_model
+
+    key = (model_name, str(repo))
+    if key not in _MODELS:
+        m = get_model(model_name, repo=repo if repo and repo.exists() else None)
+        m.eval()
+        _MODELS[key] = m
+    return _MODELS[key]
+
+
 def separate(audio: np.ndarray, sr: int, out_dir: Path, model_name: str, device_pref: str,
-             repo: Path | None = None) -> dict[str, np.ndarray]:
+             repo: Path | None = None, precision: str = "fp32", overlap: float = 0.25,
+             shifts: int = 1) -> dict[str, np.ndarray]:
     """audio: (channels, samples) float32 @ sr. Résultat mis en cache dans out_dir."""
     out_dir.mkdir(parents=True, exist_ok=True)
     cached = {s: out_dir / f"{s}.wav" for s in STEMS}
@@ -31,13 +46,17 @@ def separate(audio: np.ndarray, sr: int, out_dir: Path, model_name: str, device_
         print("  ✓ pistes déjà séparées (cache)")
         return {s: sf.read(p, dtype="float32", always_2d=True)[0].T for s, p in cached.items()}
 
+    import contextlib
+
     import torch
     from demucs.apply import apply_model
-    from demucs.pretrained import get_model
 
     device = pick_device(device_pref)
-    model = get_model(model_name, repo=repo if repo and repo.exists() else None)
-    model.eval()
+    model = load_model(model_name, repo)
+    if device == "cuda":
+        torch.backends.cudnn.benchmark = True          # noyaux les plus rapides pour la carte
+        torch.backends.cuda.matmul.allow_tf32 = True   # Tensor Cores (RTX) en FP32
+        torch.backends.cudnn.allow_tf32 = True
     if sr != model.samplerate:
         raise ValueError(f"Demucs attend {model.samplerate} Hz")
     print(f"  · Demucs {model_name} sur {device.upper()}"
@@ -50,9 +69,11 @@ def separate(audio: np.ndarray, sr: int, out_dir: Path, model_name: str, device_
     mean, std = ref.mean(), ref.std() + 1e-8
     wav = (wav - mean) / std
     t0 = time.time()
-    with torch.no_grad():
-        sources = apply_model(model, wav[None], device=device, shifts=1, split=True,
-                              overlap=0.25, progress=True, num_workers=0)[0]
+    amp = (torch.autocast("cuda", dtype=torch.float16) if device == "cuda" and precision == "fp16"
+           else contextlib.nullcontext())
+    with torch.no_grad(), amp:
+        sources = apply_model(model, wav[None], device=device, shifts=shifts, split=True,
+                              overlap=overlap, progress=False, num_workers=0)[0].float()
     sources = sources * std + mean
     print(f"  ✓ séparation terminée en {time.time() - t0:.0f}s")
 
