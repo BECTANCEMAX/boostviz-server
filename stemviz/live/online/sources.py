@@ -29,6 +29,9 @@ async def audius_host(client: httpx.AsyncClient, base="https://api.audius.co") -
 
 
 def _audius_downloadable(t: dict) -> bool:
+    # Téléchargement conditionné (suivre l'artiste, achat USDC…) : pas une autorisation libre.
+    if t.get("is_download_gated") or t.get("download_conditions"):
+        return False
     if t.get("is_downloadable") is True:
         return True
     dl = t.get("download") or {}

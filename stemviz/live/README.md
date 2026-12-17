@@ -71,7 +71,7 @@ Quand un `!son` n'est pas dans la bibliothèque, le serveur cherche **tout seul 
 | Identification | **Deezer** API (sans clé) | titre, artiste, durée, popularité, pochette, lien | quota ~50 req / 5 s ; extraits 30 s non utilisés (prévisualisation seulement) |
 | | **iTunes Search** (sans clé) | confirmation, lien d'achat | ~20 req / min |
 | | **MusicBrainz** (sans clé) | ISRC, type de sortie | 1 req / s, User-Agent obligatoire |
-| Audio autorisé | **Audius** (sans clé) | fichier **uniquement si l'artiste a activé le téléchargement** | crédit de l'artiste ; Open Music License / API Terms |
+| Audio autorisé | **Audius** (sans clé) | fichier **uniquement si l'artiste a activé le téléchargement** libre (les titres « suivre l'artiste » ou payants sont ignorés) | crédit de l'artiste ; Open Music License / API Terms |
 | | **Jamendo** (clé gratuite) | CC BY / BY-SA téléchargeables | API gratuite = non commercial ; live monétisé → licence Jamendo — **désactivé par défaut** |
 
 **Jamais utilisés pour l'audio** : YouTube, Spotify, Deezer, Apple Music, convertisseurs « YouTube → MP3 »

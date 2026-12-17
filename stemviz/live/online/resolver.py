@@ -23,7 +23,8 @@ from pathlib import Path
 import httpx
 
 from . import catalogs, sources
-from .common import AudioCandidate, Candidate, fold, make_client, sim, strip_feat, token_cover, version_tags
+from .common import (AudioCandidate, Candidate, clean_title, fold, make_client, sim, strip_feat, token_cover,
+                     version_tags)
 
 log = logging.getLogger("live.online")
 
@@ -87,7 +88,9 @@ def pick_best(cands: list[Candidate], query: str) -> tuple[Candidate | None, lis
 
 def match_audio(a: AudioCandidate, ident: Candidate | None, query: str) -> float:
     if ident:
-        s = 0.55 * sim(strip_feat(a.title), strip_feat(ident.title)) + 0.35 * sim(a.artist, ident.artist)
+        t = clean_title(strip_feat(a.title))
+        s = 0.55 * max(sim(t, strip_feat(ident.title)), token_cover(strip_feat(ident.title), t) * 0.95) \
+            + 0.35 * sim(a.artist, ident.artist)
         if ident.duration and a.duration:
             s += 0.1 if abs(ident.duration - a.duration) <= 8 else -0.3
         return s
@@ -192,9 +195,11 @@ class Resolver:
                                   elapsed=round(time.time() - t0, 2))
             # 5) sources audio autorisées
             src_q = f"{strip_feat(best.title)} {best.artist}" if best else query
-            audio = await self._find_audio(client, src_q, best, query, bases)
+            audio, via_ident = await self._find_audio(client, src_q, best, query, bases)
             if audio:
-                path = await self._download(client, audio, best)
+                # si le fichier correspond à la demande brute mais pas au morceau identifié (artiste
+                # indépendant homonyme d'un titre connu), on garde les infos de la source audio
+                path = await self._download(client, audio, best if via_ident else None)
                 if path:
                     await asyncio.to_thread(self.library.scan)
                     tid = next((t["id"] for t in self.library.tracks.values() if t["path"] == str(path)), None)
@@ -210,13 +215,14 @@ class Resolver:
         return Resolution(raw, status, ident, alternatives=[a.dict() for a in alts[:3]], message=msg,
                           elapsed=round(time.time() - t0, 2))
 
-    async def _find_audio(self, client, q, ident, raw, bases) -> AudioCandidate | None:
+    async def _find_audio(self, client, q, ident, raw, bases) -> tuple[AudioCandidate | None, bool]:
         srcs = self._o("sources", default={}) or {}
         tasks, names = [], []
         if (srcs.get("audius") or {}).get("enabled", True):
             kw = {"base": bases["audius"]} if "audius" in bases else {}
-            tasks.append(asyncio.wait_for(sources.audius(client, q, require_downloadable=True, **kw), timeout=10))
-            names.append("audius")
+            for qq in dict.fromkeys([q, raw]):        # requête identifiée + requête brute du spectateur
+                tasks.append(asyncio.wait_for(sources.audius(client, qq, require_downloadable=True, **kw), timeout=10))
+                names.append("audius")
         jam = srcs.get("jamendo") or {}
         if jam.get("enabled") and jam.get("client_id"):
             kw = {"base": bases["jamendo"]} if "jamendo" in bases else {}
@@ -230,10 +236,26 @@ class Resolver:
                 log.warning("source %s indisponible : %s", name, r)
             else:
                 found += r
-        scored = sorted(((match_audio(a, ident, raw), a) for a in found), key=lambda x: -x[0])
-        if scored and scored[0][0] >= 0.75:
-            return scored[0][1]
-        return None
+        best, best_s, via_ident = None, 0.0, True
+        seen = set()
+        for a in found:
+            if (a.provider, a.id) in seen:
+                continue
+            seen.add((a.provider, a.id))
+            s_id = match_audio(a, ident, raw) if ident else 0.0
+            # demande brute : seulement si le spectateur a nommé l'artiste de ce fichier (sinon un homonyme
+            # inconnu pourrait remplacer le titre célèbre demandé)
+            title = clean_title(strip_feat(a.title))
+            if token_cover(a.artist, raw) >= 0.8:
+                s_raw = 0.7 * token_cover(raw, f"{title} {a.artist}") + 0.3 * token_cover(title, raw)
+            else:
+                s_raw = 0.0
+            s, v = (s_id, True) if s_id >= s_raw else (s_raw, False)
+            if s > best_s:
+                best, best_s, via_ident = a, s, v
+        if best and best_s >= 0.75:
+            return best, via_ident
+        return None, True
 
     async def _download(self, client: httpx.AsyncClient, a: AudioCandidate, ident: Candidate | None) -> Path | None:
         artist = (ident.artist if ident else a.artist) or a.artist

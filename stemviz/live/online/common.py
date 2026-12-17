@@ -25,6 +25,17 @@ def strip_feat(s: str) -> str:
     return re.sub(r"\s*[\(\[]?\b(feat|ft|featuring|avec)\b\.?.*$", "", s or "", flags=re.I).strip()
 
 
+_NOISE = re.compile(r"[\(\[\{][^\)\]\}]*\b(free|download|dl|prod|wav|mp3|out now|type beat|official|clip|lyrics?|visuali[sz]er)\b[^\)\]\}]*[\)\]\}]"
+                    r"|\b(free download|free dl|wav free download)\b|-\s*free download\s*-", re.I)
+
+
+def clean_title(s: str) -> str:
+    """Retire le bruit des titres de plateformes (« [FREE DOWNLOAD] », « (Prod. by X) », émojis…)."""
+    s = _NOISE.sub(" ", s or "")
+    s = re.sub(r"[^\w\s'&-]", " ", s)
+    return re.sub(r"\s+", " ", s).strip(" -")
+
+
 def sim(a: str, b: str) -> float:
     a, b = fold(a), fold(b)
     if not a or not b:
