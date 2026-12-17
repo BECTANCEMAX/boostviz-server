@@ -1,4 +1,4 @@
-# StemViz — générateur automatique de vidéos musicales TikTok (2 templates)
+# StemViz — générateur automatique de vidéos musicales TikTok (3 templates)
 
 | Template | Commande | Principe |
 |---|---|---|
@@ -7,6 +7,22 @@
 
 Les deux partagent l'analyse (Demucs, BPM, drop), le ciel étoilé + quart de lune et la pochette.
 Les vidéos du template 2 sortent en `output/<morceau>-breaker.mp4`.
+
+## Template 3 « quiz : devine le son »
+
+```bash
+python quiz.py --artist Werenoi            # 5 manches avec les sons de l'artiste (input/, library/, clips/)
+python quiz.py --artist Werenoi --rounds 7 --listen 4 --seed 3
+python quiz.py a.mp3 b.mp3 c.mp3 d.mp3     # sons précis
+```
+
+Chaque manche : le **refrain** du son joue (partie la plus répétée et la plus forte du morceau),
+4 réponses avec une image chacune (pochette → image du clip → photo `assets/<Artiste>.png`),
+compte à rebours 5→1 avec tic-tac, puis la bonne réponse s'allume en vert, la pochette apparaît
+dans le disque et le clip passe en transparence. Fin : « T'AS EU COMBIEN ? ».
+Options : `--at "Pyramide=63.2"` (forcer le début d'un extrait), `--extra "Titre"` (leurre sans audio),
+`--photo photo.png`, `--title "DEVINE LE SON"`, `--reveal 2.5`, `--outro 3.2`.
+Les fichiers « Inconnu NN » (pas encore nommés) sont ignorés.
 
 ## Template 2 « tunnel d'anneaux »
 

@@ -2,6 +2,7 @@ import React from 'react';
 import {Composition} from 'remotion';
 import {StemViz} from './StemViz';
 import {RingBreaker} from './breaker/Breaker';
+import {Quiz} from './quiz/Quiz';
 import {loadData, resolveJob} from './data';
 import type {Props} from './types';
 
@@ -41,6 +42,17 @@ export const RemotionRoot: React.FC = () => (
     height={1920}
     fps={60}
     durationInFrames={60 * 45}
+    defaultProps={{job: ''} satisfies Props}
+    calculateMetadata={meta}
+  />
+  {/* Template 3 : quiz « devine le son » */}
+  <Composition
+    id="Quiz"
+    component={Quiz}
+    width={1080}
+    height={1920}
+    fps={60}
+    durationInFrames={60 * 40}
     defaultProps={{job: ''} satisfies Props}
     calculateMetadata={meta}
   />
