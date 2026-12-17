@@ -62,6 +62,32 @@ extraits, couleurs, effets rythmiques, paroles, limites anti-spam, votes, TikFin
 (envoyer un message en tant que n'importe qui, likes, demandes aléatoires, **spectateurs virtuels**
 en continu) · erreurs · performances (FPS overlay, CPU, RAM, GPU/VRAM via nvidia-smi).
 
+## Ajouter des sons sans rien cliquer (dossier surveillé)
+
+Dépose des fichiers dans `library/` (ou `clips/` pour les clips) **même pendant le live** : ils sont
+détectés en ~10 s, indexés et préparés automatiquement. Bouton **« Tout préparer »** dans l'admin pour
+préparer toute la bibliothèque d'avance (en arrière-plan, sans gêner le live).
+
+### Demandes introuvables (liste de souhaits)
+
+Un `!son` qui n'est pas dans la bibliothèque est noté (qui, combien de fois) dans l'admin.
+Dès que tu ajoutes le fichier correspondant, la demande passe **toute seule** dans la file au nom du
+premier spectateur qui l'avait demandée (« @pseudo ta demande … vient d'arriver ! »).
+
+### Clips en fond
+
+Un clip (`.mp4`, `.mov`, `.mkv`, `.webm`) dans `clips/` ou `library/` est associé au son du même nom
+(« (Clip Officiel) », « Visualizer »… ignorés) et joué en transparence en fond, calé sur la musique.
+Un clip **seul** suffit : l'audio est extrait du clip. Les sons sans clip gardent le fond étoilé.
+
+### Découper une compilation
+
+```bash
+python -m live.split_playlist "Playlist Werenoi.mp3" --artist Werenoi
+```
+Coupe aux silences, reconnaît les sons déjà présents ou ayant un clip (comparaison audio), range les
+inconnus dans `library/a-nommer/` ; relancer avec `--names "Titre A, Titre B, …"` pour les nommer.
+
 ## Paroles synchronisées
 
 Déposer un fichier `.lrc` avec le même nom que la musique (ex. `library/Werenoi - Pétunias.lrc`) :

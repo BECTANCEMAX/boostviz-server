@@ -74,7 +74,17 @@ class LiveServer:
         return package_key(self.params())
 
     def ready(self, track_id: str) -> bool:
-        return package_ready(self.cfg.cache_dir, track_id, self.key())
+        if not package_ready(self.cfg.cache_dir, track_id, self.key()):
+            return False
+        t = self.library.get(track_id)
+        if t and t.get("clip"):
+            # un clip a été ajouté après la préparation → on refait le paquet avec le clip en fond
+            try:
+                meta = json.loads((package_dir(self.cfg.cache_dir, track_id, self.key()) / "meta.json").read_text())
+                return bool(meta.get("has_bg"))
+            except Exception:
+                return False
+        return True
 
     def pkg_url(self, track_id: str) -> str:
         return f"/cache/tracks/{track_id}/{self.key()}/"
@@ -102,10 +112,42 @@ class LiveServer:
             log.warning("TikFinity : %s", s)
 
     # ── boucle principale (4 Hz) : préparation, lecture, surveillance, diffusion de l'état
+    async def watch_library(self):
+        """Dossier surveillé : tout nouveau fichier (son ou clip) est indexé puis préparé tout seul."""
+        sig = await asyncio.to_thread(self.library.signature)
+        if sig == getattr(self, "_lib_sig", None):
+            return
+        first = not hasattr(self, "_lib_sig")
+        self._lib_sig = sig
+        if first:
+            return
+        before = set(self.library.tracks)
+        n = await asyncio.to_thread(self.library.scan)
+        new = [t for tid, t in self.library.tracks.items() if tid not in before]
+        if new:
+            log.info("bibliothèque : %d nouveau(x) son(s) → %s", len(new), ", ".join(t["title"] for t in new))
+            self.toast(f"{len(new)} nouveau(x) son(s) dans la bibliothèque", "ok")
+        for r in self.logic.fulfill_missing():
+            if r.item:
+                self._req(self.library.get(r.item.track_id), priority=True)
+                self.toast(r.text, "ok")
+        self._dirty = True
+        return n
+
+    def _req(self, track: dict | None, priority: bool = False):
+        if not track:
+            return
+        force = package_ready(self.cfg.cache_dir, track["id"], self.key()) and not self.ready(track["id"])
+        self.prep.request(track, self.params(), self.key(), self._lrc(track["id"]), priority=priority, force=force)
+
     async def loop(self):
         last_stats = 0.0
+        last_watch = 0.0
         while True:
             try:
+                if time.time() - last_watch > 10:
+                    last_watch = time.time()
+                    await self.watch_library()
                 await self.tick()
                 if time.time() - last_stats > 2:
                     self.stats = await asyncio.to_thread(sysstats.snapshot)
@@ -129,8 +171,7 @@ class LiveServer:
                 q.status = "preparing"
             elif q.status != "error":
                 q.status = "waiting"
-                self.prep.request(self.library.get(q.track_id), self.params(), key,
-                                  self._lrc(q.track_id))
+                self._req(self.library.get(q.track_id))
             if st != q.status:
                 self._dirty = True
         # priorité : d'abord les morceaux déjà séparés (prêts en quelques secondes), puis ceux
@@ -183,8 +224,7 @@ class LiveServer:
             todo = [t for t in pool if not self.ready(t["id"]) and
                     self.prep_jobs.get((t["id"], self.key()), {}).get("status") != "error"]
             if todo:
-                t = todo[0]
-                self.prep.request(t, self.params(), self.key(), self._lrc(t["id"]))
+                self._req(todo[0])
 
     def _on_prep_event(self, ev: dict):
         self._dirty = True
@@ -264,10 +304,9 @@ class LiveServer:
             self.toast(res.text, "info")
             await self.play_next("vote")
         elif res.text:
-            self.toast(res.text, "ok" if res.ok else "error")
+            self.toast(res.text, "ok" if res.ok else ("info" if res.kind == "missing" else "error"))
         if res.item:
-            self.prep.request(self.library.get(res.item.track_id), self.params(), self.key(),
-                              self._lrc(res.item.track_id), priority=len(self.logic.queue) == 1)
+            self._req(self.library.get(res.item.track_id), priority=len(self.logic.queue) == 1)
         self._dirty = True
         return {"ok": res.ok, "kind": res.kind, "text": res.text}
 
@@ -293,6 +332,7 @@ class LiveServer:
             "stats": {**self.stats, "overlay_fps": self.overlay_stats["fps"],
                       "overlays": len(self.overlays), "uptime": int(time.time() - self.started)},
             "tikfinity": self.tik_status, "excerpt": self.cfg.get("excerpt"),
+            "missing": len(self.logic.missing),
         }
 
     async def broadcast_state(self):
@@ -442,13 +482,13 @@ def create_app(cfg_path: Path | None = None) -> FastAPI:
     async def a_upload(request: Request, file: UploadFile = File(...)):
         check_admin(request)
         name = Path(file.filename or "morceau.mp3").name
-        if Path(name).suffix.lower() not in {".mp3", ".wav", ".flac", ".m4a", ".ogg", ".lrc"}:
+        if Path(name).suffix.lower() not in {".mp3", ".wav", ".flac", ".m4a", ".ogg", ".lrc", ".mp4", ".mov", ".mkv", ".webm"}:
             raise HTTPException(400, "format non pris en charge")
         dst = srv.cfg.library_dirs()[0] / name
         dst.parent.mkdir(parents=True, exist_ok=True)
         with open(dst, "wb") as f:
             shutil.copyfileobj(file.file, f)
-        await asyncio.to_thread(srv.library.scan)
+        await srv.watch_library()
         return {"ok": True, "file": name}
 
     @app.post(adm + "/library/{tid}/prepare")
@@ -457,7 +497,29 @@ def create_app(cfg_path: Path | None = None) -> FastAPI:
         t = srv.library.get(tid)
         if not t:
             raise HTTPException(404)
-        srv.prep.request(t, srv.params(), srv.key(), srv._lrc(tid), priority=False)
+        srv._req(t)
+        return {"ok": True}
+
+    @app.post(adm + "/library/prepare_all")
+    async def a_prepare_all(request: Request):
+        """Prépare toute la bibliothèque en arrière-plan (après la file d'attente)."""
+        check_admin(request)
+        n = 0
+        for t in srv.library.all():
+            if t.get("enabled", True) and not srv.ready(t["id"]):
+                srv._req(t)
+                n += 1
+        return {"ok": True, "queued": n}
+
+    @app.get(adm + "/missing")
+    async def a_missing(request: Request):
+        check_admin(request)
+        return sorted(srv.logic.missing.values(), key=lambda e: (-e["count"], -e["last"]))
+
+    @app.delete(adm + "/missing/{key}")
+    async def a_missing_del(request: Request, key: str):
+        check_admin(request)
+        srv.logic.missing.pop(key, None)
         return {"ok": True}
 
     @app.post(adm + "/library/{tid}/enabled")
@@ -480,7 +542,7 @@ def create_app(cfg_path: Path | None = None) -> FastAPI:
         res = srv.logic.request("admin", "admin", body.get("query", ""), source="admin",
                                 track_id=body.get("track_id"))
         if res.item:
-            srv.prep.request(srv.library.get(res.item.track_id), srv.params(), srv.key(), srv._lrc(res.item.track_id))
+            srv._req(srv.library.get(res.item.track_id))
         srv._dirty = True
         return {"ok": res.ok, "text": res.text}
 

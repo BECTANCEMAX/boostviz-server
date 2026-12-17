@@ -52,6 +52,7 @@ class LiveLogic:
         self.total_requests = 0
         self.likes = 0
         self.chat_log: deque = deque(maxlen=150)
+        self.missing: dict[str, dict] = {}      # demandes introuvables (liste de souhaits)
 
     # ── utilitaires
     def _lim(self, key, default):
@@ -122,7 +123,10 @@ class LiveLogic:
             return Result(False, "error", "File pleine, réessaie dans quelques minutes")
         track = self.library.get(track_id) if track_id else self.library.match(query)
         if not track:
-            return Result(False, "error", f"@{user} « {query[:40]} » n'est pas dans la bibliothèque")
+            if source == "chat":
+                self.note_missing(user, nickname, query)
+                return Result(False, "missing", f"@{user} « {query[:40]} » pas encore dispo — ajouté aux souhaits")
+            return Result(False, "error", f"« {query[:40]} » n'est pas dans la bibliothèque")
         if not track.get("enabled", True):
             return Result(False, "error", f"@{user} ce morceau n'est pas disponible")
         # doublons : déjà en lecture, déjà dans la file, ou joué récemment
@@ -141,6 +145,35 @@ class LiveLogic:
         self.total_requests += 1
         pos = len(self.queue)
         return Result(True, "queued", f"@{user} → {track['title']} ({track['artist']}) · position {pos}", item)
+
+    def note_missing(self, user: str, nickname: str, query: str):
+        from .library import norm
+
+        k = norm(query)[:80]
+        if not k:
+            return
+        e = self.missing.setdefault(k, {"key": k, "query": query[:80], "users": [], "count": 0,
+                                        "first": self.clock(), "last": self.clock()})
+        e["count"] += 1
+        e["last"] = self.clock()
+        if user not in [u for u, _ in e["users"]]:
+            e["users"].append((user, nickname))
+
+    def fulfill_missing(self) -> list[Result]:
+        """Après l'ajout de sons : les souhaits qui correspondent passent dans la file,
+        au nom du premier spectateur qui les avait demandés."""
+        done = []
+        for k, e in list(self.missing.items()):
+            t = self.library.match(e["query"])
+            if not t:
+                continue
+            user, nick = e["users"][0] if e["users"] else ("live", "live")
+            r = self.request(user, nick, e["query"], source="wish", track_id=t["id"])
+            del self.missing[k]
+            if r.ok:
+                r.text = f"@{user} ta demande « {t['title']} » vient d'arriver ! · position {len(self.queue)}"
+            done.append(r)
+        return done
 
     def vote_next(self, user: str) -> Result:
         if not self.now:

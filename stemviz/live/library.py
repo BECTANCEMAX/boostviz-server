@@ -15,8 +15,9 @@ from .config import ROOT, LiveConfig
 sys.path.insert(0, str(ROOT))
 from pipeline import songinfo  # noqa: E402
 
-INDEX_V = 2  # à incrémenter si l'extraction artiste / titre change
+INDEX_V = 3  # à incrémenter si l'extraction artiste / titre change
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".opus"}
+VIDEO_EXT = {".mp4", ".mov", ".mkv", ".webm"}
 
 
 def slugify(name: str) -> str:
@@ -52,30 +53,83 @@ class Library:
                 self.tracks = {}
 
     # ── indexation
+    def signature(self) -> tuple:
+        """Empreinte légère des dossiers (noms + dates) : sert à détecter les nouveaux fichiers."""
+        sig = []
+        for d in self.cfg.library_dirs() + [ROOT / "clips"]:
+            if d.exists():
+                sig += [(p.name, p.stat().st_mtime) for p in d.iterdir() if not p.name.startswith(".")]
+        return tuple(sorted(sig))
+
     def scan(self) -> int:
-        found = {}
-        for d in self.cfg.library_dirs():
+        """Indexe les sons autorisés. Un clip (mp4, mov…) est associé au son du même nom
+        (« Clip officiel », « Visualizer »… ignorés) ; un clip seul fournit aussi l'audio."""
+        audio_files, videos = [], {}
+        for d in self.cfg.library_dirs() + [ROOT / "clips"]:
             if not d.exists():
                 continue
             for p in sorted(d.iterdir()):
-                if p.suffix.lower() not in AUDIO_EXT or p.name.startswith("."):
+                if p.name.startswith(".") or not p.is_file():
                     continue
-                tid = slugify(p.stem)
-                st = p.stat()
-                old = self.tracks.get(tid)
-                if old and old.get("path") == str(p) and old.get("mtime") == st.st_mtime and old.get("v") == INDEX_V:
-                    found[tid] = old
+                ext = p.suffix.lower()
+                if ext in VIDEO_EXT:
+                    videos.setdefault(norm(p.stem), p)
+                elif ext in AUDIO_EXT and d != ROOT / "clips":
+                    audio_files.append(p)
+        found = {}
+        used_videos = set()
+        sources = [(p, videos.get(norm(p.stem))) for p in audio_files]
+        for key, v in videos.items():
+            if key not in {norm(p.stem) for p in audio_files}:
+                sources.append((None, v))        # clip seul : l'audio est extrait du clip
+        for p, clip in sources:
+            if p is None:
+                p = self._extract_audio(clip)
+                if p is None:
                     continue
-                info = songinfo.song_info(p)
-                found[tid] = {
-                    "id": tid, "path": str(p), "mtime": st.st_mtime, "file": p.name,
-                    "artist": info.get("artist") or "", "title": info.get("title") or p.stem,
-                    "duration": round(_duration(p), 2), "enabled": (old or {}).get("enabled", True), "v": INDEX_V,
-                }
+                name_src = clip
+            else:
+                name_src = p
+            tid = slugify(name_src.stem)
+            if tid in found:
+                continue
+            st = p.stat()
+            old = self.tracks.get(tid)
+            clip_s = str(clip) if clip else None
+            if (old and old.get("path") == str(p) and old.get("mtime") == st.st_mtime
+                    and old.get("v") == INDEX_V and old.get("clip") == clip_s):
+                found[tid] = old
+                continue
+            info = songinfo.song_info(name_src)
+            found[tid] = {
+                "id": tid, "path": str(p), "mtime": st.st_mtime, "file": name_src.name,
+                "artist": info.get("artist") or "", "title": info.get("title") or name_src.stem,
+                "duration": round(_duration(p), 2), "enabled": (old or {}).get("enabled", True),
+                "clip": clip_s, "v": INDEX_V,
+            }
+            if clip:
+                used_videos.add(clip)
         with self.lock:
             self.tracks = found
             self._save()
         return len(found)
+
+    def _extract_audio(self, video: Path) -> Path | None:
+        out = self.cfg.cache_dir / "extracted" / (slugify(video.stem) + ".m4a")
+        if out.exists() and out.stat().st_mtime >= video.stat().st_mtime:
+            return out
+        out.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-vn", "-c:a", "copy", str(out)],
+                           check=True, timeout=120)
+            return out
+        except Exception:
+            try:  # piste audio non copiable telle quelle → réencodage
+                subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-vn", "-c:a", "aac", "-b:a", "256k",
+                                str(out)], check=True, timeout=300)
+                return out
+            except Exception:
+                return None
 
     def _save(self):
         self.index_path.write_text(json.dumps(self.tracks, indent=1, ensure_ascii=False), encoding="utf-8")

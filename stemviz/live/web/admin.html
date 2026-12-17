@@ -67,9 +67,16 @@
 
   <section class="card wide" id="c-lib">
     <h2>Bibliothèque <small id="libCount"></small></h2>
-    <div class="row"><input id="libSearch" placeholder="Rechercher…"><button id="libScan">Rescanner</button>
-      <label class="btn ghost">Importer (mp3, wav, lrc)<input type="file" id="upload" multiple hidden></label></div>
-    <table><thead><tr><th>Morceau</th><th>Durée</th><th>Statut</th><th>Paroles</th><th></th></tr></thead><tbody id="lib"></tbody></table>
+    <div class="row"><input id="libSearch" placeholder="Rechercher…"><button id="libScan">Rescanner</button><button id="prepAll">Tout préparer</button>
+      <label class="btn ghost">Importer (mp3, wav, lrc, clips mp4)<input type="file" id="upload" multiple hidden></label></div>
+    <table><thead><tr><th>Morceau</th><th>Durée</th><th>Statut</th><th>Paroles</th><th>Clip</th><th></th></tr></thead><tbody id="lib"></tbody></table>
+  </section>
+
+  <section class="card" id="c-missing">
+    <h2>Demandes introuvables <small>(liste de souhaits)</small></h2>
+    <p class="muted small">Ajoute le fichier (dossier library/ ou bouton Importer) : la demande passe automatiquement
+      dans la file au nom du spectateur.</p>
+    <table><thead><tr><th>Demande</th><th>Nb</th><th>Spectateurs</th><th></th></tr></thead><tbody id="missing"></tbody></table>
   </section>
 
   <section class="card" id="c-perf">

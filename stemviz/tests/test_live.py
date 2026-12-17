@@ -73,9 +73,23 @@ def test_request_and_duplicates():
     r = L.handle_chat("bob", "Bob", "!son pétunias")
     assert not r.ok and "déjà dans la file" in r.text
     r = L.handle_chat("bob", "Bob", "!son truc introuvable xyz")
-    assert not r.ok and "bibliothèque" in r.text
+    assert not r.ok and r.kind == "missing" and "souhaits" in r.text
     r = L.handle_chat("bob", "Bob", "!son")
     assert not r.ok
+
+
+def test_wishlist_fulfilled_when_track_added():
+    L, c = make()
+    r = L.handle_chat("karim", "Karim", "!son criminel mouska")
+    assert r.kind == "missing" and len(L.missing) == 1
+    L.handle_chat("lina", "Lina", "!son Criminel Mouska")      # même souhait, 2e spectateur
+    e = next(iter(L.missing.values()))
+    assert e["count"] == 2 and [u for u, _ in e["users"]] == ["karim", "lina"]
+    assert L.fulfill_missing() == []                          # toujours absent
+    L.library.t["criminel"] = {"id": "criminel", "title": "Criminel", "artist": "Mouska", "file": "c.mp3", "enabled": True}
+    done = L.fulfill_missing()
+    assert len(done) == 1 and done[0].ok and L.queue[-1].requester == "karim" and not L.missing
+    assert "vient d'arriver" in done[0].text
 
 
 def test_cooldown_and_per_user_limit():

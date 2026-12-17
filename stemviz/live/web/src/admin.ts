@@ -94,6 +94,7 @@ document.addEventListener('click', async (e) => {
     await api('DELETE', `/api/admin/library/${el.dataset.uncache}/cache`);
     loadLib();
   }
+  if (el.dataset.unmiss) await api('DELETE', `/api/admin/missing/${encodeURIComponent(el.dataset.unmiss)}`);
   if (el.dataset.toggle) {
     await api('POST', `/api/admin/library/${el.dataset.toggle}/enabled`, {enabled: el.dataset.on !== '1'});
     loadLib();
@@ -191,7 +192,7 @@ const loadLib = async () => {
     .map(
       (t: any) => `<tr><td>${esc(t.title)}<small>${esc(t.artist)} · ${esc(t.file)}</small></td><td>${fmt(t.duration)}</td>
       <td>${t.ready ? '<span class="st ready">prêt</span>' : t.job ? `<span class="st ${t.job === 'error' ? 'error' : 'preparing'}">${({started: 'en préparation', error: 'erreur', done: 'prêt'} as any)[t.job] || t.job}</span>` : '<span class="st">à préparer</span>'}${t.enabled ? '' : ' <span class="st error">désactivé</span>'}</td>
-      <td>${t.lyrics ? '✓' : ''}</td>
+      <td>${t.lyrics ? '✓' : ''}</td><td>${t.clip ? '✓' : ''}</td>
       <td><button data-add="${t.id}">+ file</button> <button data-prep="${t.id}">préparer</button> <button data-uncache="${t.id}">vider cache</button>
       <button data-toggle="${t.id}" data-on="${t.enabled ? 1 : 0}">${t.enabled ? 'désactiver' : 'activer'}</button></td></tr>`,
     )
@@ -201,6 +202,10 @@ let libT = 0;
 $('#libSearch').oninput = () => {
   clearTimeout(libT);
   libT = window.setTimeout(loadLib, 200);
+};
+$('#prepAll').onclick = async () => {
+  const r = await api('POST', '/api/admin/library/prepare_all');
+  addChat(`${r.queued} son(s) mis en préparation`, 'r');
 };
 $('#libScan').onclick = async () => {
   await api('POST', '/api/admin/library/scan');
@@ -216,9 +221,17 @@ $('#upload').onchange = async () => {
   loadLib();
 };
 
-// ── erreurs + chat (rafraîchis toutes les 3 s)
+// ── erreurs + souhaits (rafraîchis toutes les 3 s)
 const poll = async () => {
   try {
+    const miss = await api('GET', '/api/admin/missing');
+    $('#missing').innerHTML =
+      miss
+        .map(
+          (m: any) => `<tr><td>${esc(m.query)}</td><td>${m.count}</td><td>${m.users.map((u: any) => '@' + esc(u[0])).slice(0, 4).join(', ')}</td>
+          <td><button data-unmiss="${esc(m.key)}">ignorer</button></td></tr>`,
+        )
+        .join('') || '<tr><td colspan="4" class="muted">Aucune pour l’instant</td></tr>';
     const errs = await api('GET', '/api/admin/errors');
     $('#errors').innerHTML = errs
       .slice()

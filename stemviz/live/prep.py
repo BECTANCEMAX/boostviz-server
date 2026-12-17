@@ -68,7 +68,7 @@ def prepare_package(root: Path, cache_dir: Path, track: dict, params: dict, key:
         "post_drop_min": float(params["post_drop"]),
         "target_duration": float(params["target"]),
         "seed": int(params.get("seed", 7)),
-        "bg_video": None,
+        "bg_video": track.get("clip"),   # clip officiel → affiché en transparence en fond
     })
     fps = int(cfg["fps"])
     job = G.slugify(src.stem)
@@ -100,7 +100,7 @@ def prepare_package(root: Path, cache_dir: Path, track: dict, params: dict, key:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
     meta = {"track_id": track["id"], "key": key, "params": params, "prepared_at": time.time(),
             "duration": n_frames / fps, "drop": tl.drop, "start": tl.start, "tempo": tl.tempo,
-            "has_cover": bool(data.get("cover")), "lyrics": len(lyrics)}
+            "has_cover": bool(data.get("cover")), "lyrics": len(lyrics), "has_bg": bool(data.get("bg"))}
     (tmp / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     if out.exists():
         import shutil
@@ -182,8 +182,9 @@ class Preparer:
     def queued(self, track_id: str, key: str) -> bool:
         return any(j["track_id"] == track_id and j["key"] == key for j in self.pending)
 
-    def request(self, track: dict, params: dict, key: str, lrc: str | None, priority: bool = False):
-        if package_ready(self.cache_dir, track["id"], key) or self.busy_with(track["id"], key):
+    def request(self, track: dict, params: dict, key: str, lrc: str | None, priority: bool = False,
+                force: bool = False):
+        if (package_ready(self.cache_dir, track["id"], key) and not force) or self.busy_with(track["id"], key):
             return
         self.pending = [j for j in self.pending if not (j["track_id"] == track["id"] and j["key"] == key)]
         job = {"track_id": track["id"], "key": key, "track": track, "params": params, "lrc": lrc}
